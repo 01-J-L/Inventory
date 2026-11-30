@@ -1,0 +1,24 @@
+# Safety net for XAMPP: if the browser opens the project folder itself
+# (http://localhost/naturganic-pos/), send it to public/ and never serve
+# app/, config/, storage/, vendor/ or .env directly.
+Options -Indexes
+
+# Dotfiles (.env, .git) are never served, even if rewriting is off.
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Work out the URL prefix of this folder (e.g. /naturganic-pos/).
+    RewriteCond %{REQUEST_URI}::$1 ^(.*?/)(.*)::\2$
+    RewriteRule ^(.*)$ - [E=NGC_BASE:%1]
+
+    # Anything outside public/ is redirected to the app's entry point.
+    RewriteRule ^(?!public(/|$)) %{ENV:NGC_BASE}public/ [R=302,L]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+    Require all denied
+</IfModule>

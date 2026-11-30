@@ -1,0 +1,24 @@
+/* Receipt page: monospace, sized for 58/80 mm thermal paper, fine on A4 too. */
+* { box-sizing: border-box; }
+body { margin: 0; background: #eef1ef; font: 12px/1.35 "Courier New", ui-monospace, monospace; color: #000; }
+.toolbar { display: flex; gap: 1rem; justify-content: center; align-items: center; padding: .75rem; font-family: system-ui, sans-serif; font-size: 14px; }
+.toolbar button { padding: .45rem 1.2rem; border: 0; border-radius: .4rem; background: #2e6b46; color: #fff; font-size: 14px; cursor: pointer; }
+.toolbar a { color: #2e6b46; }
+.receipt { width: 80mm; margin: 0 auto 2rem; padding: 4mm; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+.paper-58 .receipt { width: 58mm; font-size: 11px; }
+.center { text-align: center; }
+.biz { font-size: 1.3em; font-weight: bold; }
+.doc { margin-top: .4em; font-weight: bold; letter-spacing: .05em; }
+.voided { margin-top: .4em; font-size: 1.3em; font-weight: bold; }
+.small { font-size: .9em; }
+.rule { border-top: 1px dashed #000; margin: .45em 0; }
+.row { display: flex; justify-content: space-between; gap: .5em; }
+.row span:last-child { text-align: right; white-space: nowrap; }
+.item { margin-top: .25em; word-break: break-word; }
+.total { font-weight: bold; font-size: 1.15em; margin-top: .2em; }
+@media print {
+    body { background: #fff; }
+    .no-print { display: none !important; }
+    .receipt { margin: 0; box-shadow: none; padding: 0 1mm; }
+    @page { margin: 3mm; }
+}

@@ -1,0 +1,13 @@
+/vendor/
+.env
+/storage/logs/*
+/storage/sessions/*
+/storage/private_uploads/*
+/storage/exports/*
+/storage/cache/*
+!/storage/**/.gitkeep
+!/storage/private_uploads/.htaccess
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

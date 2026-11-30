@@ -1,0 +1,31 @@
+# Naturganic POS - public/ is the only web-reachable folder.
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block dotfiles (.env, .git, .htaccess) if one is ever copied here.
+    RewriteRule (^|/)\. - [F,L]
+
+    # Real files (CSS, JS, images) are served directly ...
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # ... everything else goes through the front controller.
+    RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+    # Without mod_rewrite only the home page works. Enable it in httpd.conf:
+    #   LoadModule rewrite_module modules/mod_rewrite.so
+    ErrorDocument 404 /index.php
+</IfModule>
+
+# Only the front controller may run as PHP inside public/.
+<FilesMatch "\.(php|phtml|phar)$">
+    Require all denied
+</FilesMatch>
+<Files "index.php">
+    Require all granted
+</Files>

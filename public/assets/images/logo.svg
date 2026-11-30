@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Naturganic">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8c15a"/>
+      <stop offset=".55" stop-color="#c99a2e"/>
+      <stop offset="1" stop-color="#8c621f"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a8d94e"/>
+      <stop offset="1" stop-color="#3f8f2a"/>
+    </linearGradient>
+    <linearGradient id="greenDeep" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7fbe3b"/>
+      <stop offset="1" stop-color="#2e6b45"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path fill="url(#gold)" d="M104 96c34 46 34 120 0 168v120c30 0 52-20 52-52V170c0-34-20-62-52-74Z"/>
+    <path fill="url(#gold)" d="M104 264c58 8 104 46 132 92 20 34 32 70 34 104-30-26-58-62-82-104-20-34-48-64-84-92Z"/>
+    <path fill="url(#green)" d="M300 96c-34 42-48 92-40 144 6 40 24 74 52 104 12-32 14-68 4-106-10-38-8-76 20-114-12-10-24-20-36-28Z"/>
+    <path fill="url(#greenDeep)" d="M360 104c22 26 30 58 26 96-4 34-20 64-44 90-4-30 0-60 10-90 8-26 10-54 8-96Z"/>
+    <path fill="url(#green)" d="M368 300c22-26 34-58 34-94 12 34 14 70 4 108-10 36-34 66-66 88 10-34 18-70 28-102Z"/>
+  </g>
+  <text x="256" y="472" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="58" font-weight="700" letter-spacing="3" fill="url(#greenDeep)">NATURGANIC</text>
+</svg>
