@@ -106,7 +106,7 @@ try {
     $wh = new Browser($base);
     $wh->login("qai_warehouse_{$sfx}", $password);
     $own = new Browser($base);
-    $own->login("qai_owner_{$sfx}", $password);
+    $own->login("qai_owner_{$sfx}", $password, '/', 'owner');
 
     echo "\nWarehouse: suppliers and products\n";
     [$id, $pv] = $run($wh, 'suppliers', $csv([['Supplier', 'Contact person', 'Phone'], ["QA Herb Farm {$sfx}", 'Ana', '0917 555 0101']]), 'suppliers.csv');

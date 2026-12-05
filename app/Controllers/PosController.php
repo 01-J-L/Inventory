@@ -30,6 +30,7 @@ final class PosController extends Controller
             'distributors' => $service->distributorOptions(),
             'accounts' => $service->accountOptions(),
             'methods' => SaleService::allowedMethods(),
+            'businessCode' => \App\Core\Business::code(\App\Core\Auth::service()->database()),
             'pageScripts' => ['pos.js'],
         ]);
     }

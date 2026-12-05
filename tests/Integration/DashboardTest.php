@@ -232,7 +232,8 @@ final class DashboardTest extends TestCase
         $_SESSION = [];
         $this->user('nav_own', 'owner');
         $this->signIn('nav_own');
-        $this->assertSame(array_merge(['Dashboard'], $sales, $finance, $catalogue, $reports, ['Users', 'Settings', 'Excel import', 'System check']), $labels());
+        $this->assertSame(array_merge(['Dashboard', 'Owner dashboard'], $sales, $finance, $catalogue, $reports, ['Users', 'Settings', 'Excel import', 'System check']), $labels(),
+            'Owner: everything except user and settings changes, plus the Owner-only dashboard');
         $active = array_merge(...array_map(static fn ($s) => $s['items'], navigation('/products/12/edit')));
         $this->assertSame(['Products'], array_column(array_filter($active, static fn ($i) => $i['active']), 'label'), 'current page highlighted on sub-pages');
         $active = array_merge(...array_map(static fn ($s) => $s['items'], navigation('/inventory/movements')));

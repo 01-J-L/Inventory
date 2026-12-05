@@ -49,6 +49,18 @@ $roleHelp = [
                     <?php if ($editing): ?><div class="form-help">Changing the role signs the user out so they sign in again with the new access.</div><?php endif; ?>
                 <?php endif; ?>
             </fieldset>
+            <?php $businesses ??= []; if ($businesses !== []): $curBiz = (string) old('business_id', (string) ($user['business_id'] ?? \App\Core\Business::id() ?? 1)); ?>
+            <div class="mb-4">
+                <label class="form-label" for="field-business_id">Business</label>
+                <select class="form-select" id="field-business_id" name="business_id">
+                    <?php foreach ($businesses as $b): if ($b['is_active'] !== 1) { continue; } ?>
+                        <option value="<?= e((string) $b['id']) ?>"<?= $curBiz === (string) $b['id'] ? ' selected' : '' ?>><?= e($b['code'] . ' — ' . $b['name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <div class="form-help">Warehouse and Finance staff work only in this business. Owner and Admin can switch between MAIN and KMB from the top bar.</div>
+                <?php if (field_error('business_id')): ?><div class="form-error"><?= e(field_error('business_id')) ?></div><?php endif; ?>
+            </div>
+            <?php endif; ?>
             <?php if (!$editing): ?>
                 <p class="mb-4 text-xs text-slate-500">A one-time password is generated and shown once on the next page. The user must choose their own password when they first sign in.</p>
             <?php endif; ?>

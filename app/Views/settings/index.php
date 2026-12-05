@@ -19,8 +19,12 @@ $groupIntros = [
     'sales' => 'How stock-in records are numbered.',
     'security' => 'Sign-in limits, session length and passwords.',
 ];
-$visibleInSales = ['sales.purchase_prefix'];
+$visibleInSales = ['sales.purchase_prefix', 'finance.allow_negative_balance'];
+$groupIntros['sales'] = 'How stock-in records are numbered, and whether money accounts may go below zero.';
+$bizCode = \App\Core\Business::code(\App\Core\Auth::service()->database());
 ?>
+<div class="alert alert-info mb-4"><div>Company, inventory and purchase settings below belong to <strong><?= e($bizCode) ?></strong> only
+    (switch business in the top bar to edit the other one). Security settings are shared by MAIN and KMB.</div></div>
 <div class="mb-4 flex flex-wrap items-center gap-2">
     <?php if (!$canManage): ?><span class="badge badge-neutral">Read-only</span><span class="text-sm text-slate-500">Only the Administrator can change settings.</span><?php endif; ?>
     <nav class="ms-auto flex flex-wrap gap-2" aria-label="Settings sections">

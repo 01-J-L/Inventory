@@ -57,7 +57,8 @@ final class UserController extends Controller
 
     public function create(Request $request): Response
     {
-        return $this->view('users/form', ['title' => 'Add a user', 'user' => [], 'roles' => $this->accounts()->roles()]);
+        return $this->view('users/form', ['title' => 'Add a user', 'user' => [], 'roles' => $this->accounts()->roles(),
+            'businesses' => \App\Core\Business::all(\App\Core\Auth::service()->database())]);
     }
 
     public function store(Request $request): Response
@@ -79,7 +80,8 @@ final class UserController extends Controller
                 (string) $request->input('role'),
                 (string) $request->input('full_name'),
                 (string) $request->input('email'),
-                $this->actorId()
+                $this->actorId(),
+                ctype_digit((string) $request->input('business_id', '')) ? (int) $request->input('business_id') : null
             );
             $user = $this->accounts()->find($r['id']);
             return $this->secretPage([
@@ -120,6 +122,7 @@ final class UserController extends Controller
             'title' => 'Edit ' . $user['full_name'],
             'user' => $user,
             'roles' => $this->accounts()->roles(),
+            'businesses' => \App\Core\Business::all(\App\Core\Auth::service()->database()),
             'isSelf' => (int) $user['id'] === $this->actorId(),
         ]);
     }
@@ -129,7 +132,7 @@ final class UserController extends Controller
         $id = (int) $request->param('id');
         return $this->attempt($request, function () use ($request, $id): Response {
             $this->userOr404($request);
-            $this->accounts()->update($id, $request->only(['full_name', 'email', 'role']), $this->actorId());
+            $this->accounts()->update($id, $request->only(['full_name', 'email', 'role', 'business_id']), $this->actorId());
             $this->flash('success', 'User saved.');
             return $this->redirectTo('users.show', ['id' => $id]);
         }, 'users.edit', ['id' => $id]);

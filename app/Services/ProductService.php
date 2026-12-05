@@ -142,6 +142,7 @@ final class ProductService
 
         return $this->db->transaction(function (Database $db) use ($data, $actorId): int {
             $id = $db->insert('products', $data + ['created_by' => $actorId, 'updated_by' => $actorId]);
+            // The first price history row is written by the database (trigger trg_products_ai_price).
             AuditService::log('product.created', 'products', $id, null, array_filter($data, static fn ($v) => $v !== null), $db, $actorId);
             return $id;
         });
@@ -154,8 +155,12 @@ final class ProductService
     public function update(int $id, array $input, int $actorId): array
     {
         $data = $this->validate($input, $id);
+        $reason = trim((string) (is_scalar($input['change_reason'] ?? null) ? $input['change_reason'] : ''));
+        if (mb_strlen($reason) > 255) {
+            throw new ValidationException(['change_reason' => ['The reason must not exceed 255 characters.']], $input);
+        }
 
-        return $this->db->transaction(function (Database $db) use ($id, $data, $actorId): array {
+        return $this->db->transaction(function (Database $db) use ($id, $data, $actorId, $reason): array {
             $before = $db->fetch('SELECT * FROM products WHERE id = ? FOR UPDATE', [$id])
                 ?? throw new DomainException('Product not found.');
             // A blank SKU on edit keeps the current one (a SKU never changes by accident).
@@ -167,8 +172,20 @@ final class ProductService
                 return [];
             }
             $sets = implode(', ', array_map(static fn ($c) => "`{$c}` = :{$c}", array_keys($new)));
-            $db->execute("UPDATE products SET {$sets}, updated_by = :updated_by WHERE id = :id", $new + ['updated_by' => $actorId, 'id' => $id]);
+            // New prices apply from now on; past sales and purchases keep the price and cost frozen on their
+            // own lines. The database appends the price history row itself (trigger trg_products_au_price);
+            // the reason travels in a session variable, cleared straight after.
+            $db->execute('SET @ngc_price_reason = ?', [$reason !== '' ? mb_substr($reason, 0, 255) : null]);
+            try {
+                $db->execute("UPDATE products SET {$sets}, updated_by = :updated_by WHERE id = :id", $new + ['updated_by' => $actorId, 'id' => $id]);
+            } finally {
+                $db->execute('SET @ngc_price_reason = NULL');
+            }
+            if ($reason !== '') {
+                $new['change_reason'] = $reason;
+            }
             AuditService::log('product.updated', 'products', $id, $old, $new, $db, $actorId);
+            unset($new['change_reason']);
             return array_keys($new);
         });
     }
@@ -262,6 +279,31 @@ final class ProductService
             $params
         );
         return ['data' => $rows, 'total' => $total, 'page' => $page, 'per_page' => $perPage, 'last_page' => $last];
+    }
+
+    /** Every price and cost the product has had, newest first. @return list<array<string, mixed>> */
+    public function priceHistory(int $id, int $limit = 50): array
+    {
+        return $this->db->fetchAll(
+            'SELECT h.cost_price, h.selling_price, h.effective_from, h.reason, u.full_name AS user_name
+               FROM product_price_history h LEFT JOIN users u ON u.id = h.changed_by
+              WHERE h.product_id = ? ORDER BY h.effective_from DESC, h.id DESC LIMIT ' . max(1, min(500, $limit)),
+            [$id]
+        );
+    }
+
+    /**
+     * The price and cost that were in force at a moment (UTC), from the history.
+     *
+     * @return array{cost_price: ?string, selling_price: ?string}|null null when no history is that old
+     */
+    public function priceAt(int $id, string $utcDateTime): ?array
+    {
+        return $this->db->fetch(
+            'SELECT cost_price, selling_price FROM product_price_history
+              WHERE product_id = ? AND effective_from <= ? ORDER BY effective_from DESC, id DESC LIMIT 1',
+            [$id, $utcDateTime]
+        );
     }
 
     /** Change history from the audit trail, newest first. @return list<array<string, mixed>> */

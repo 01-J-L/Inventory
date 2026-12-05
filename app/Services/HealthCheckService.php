@@ -142,8 +142,8 @@ final class HealthCheckService
             }
 
             $triggers = (int) $db->fetchValue('SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()');
-            $add('Schema', 'Integrity triggers', $triggers >= 36 ? self::PASS : self::FAIL,
-                "{$triggers} installed" . ($triggers >= 36 ? '' : ' (expected 36). Re-import schema.sql; the DB user may lack the TRIGGER privilege.'));
+            $add('Schema', 'Integrity triggers', $triggers >= 80 ? self::PASS : self::FAIL,
+                "{$triggers} installed" . ($triggers >= 80 ? '' : ' (expected 80). Re-import schema.sql; the DB user may lack the TRIGGER privilege.'));
 
             $roles = (int) $db->fetchValue('SELECT COUNT(*) FROM roles');
             $grants = (int) $db->fetchValue('SELECT COUNT(*) FROM role_permissions');

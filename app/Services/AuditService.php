@@ -75,8 +75,18 @@ final class AuditService
             default => \App\Core\Auth::id(),
         };
 
-        return ($db ?? self::$defaultDb ?? Database::instance())->insert('audit_logs', [
+        $conn = $db ?? self::$defaultDb ?? Database::instance();
+        [$username, $role] = self::actorSnapshot($conn, $actor);
+
+        $row = [];
+        if (self::isGlobal($action, $entityType)) {
+            $row['business_id'] = null;   // sign-ins, users, permissions, shared settings: not one business's record
+        }   // otherwise the database tags the row with the active business (MAIN / KMB)
+
+        return $conn->insert('audit_logs', $row + [
             'user_id' => $actor,
+            'actor_username' => $username,
+            'actor_role' => $role,
             'action' => mb_substr($action, 0, 60),
             'entity_type' => $entityType,
             'entity_id' => $entityId === null ? null : (int) $entityId,
@@ -109,11 +119,67 @@ final class AuditService
         return [$b, $a];
     }
 
+    /** Actions about accounts and the whole system rather than one business's records. */
+    public static function isGlobal(string $action, ?string $entityType): bool
+    {
+        foreach (['auth.', 'password', 'user.', 'permissions.', 'sessions.', 'account.locked'] as $prefix) {
+            if (str_starts_with($action, $prefix)) {
+                return true;
+            }
+        }
+        return in_array($entityType, ['users', 'system_settings', 'roles', 'permissions'], true);
+    }
+
+    /** @var array<int, array{0: ?string, 1: ?string}> username and role code per user id (per request) */
+    private static array $actors = [];
+
+    /**
+     * Username and role code of the acting user as they are right now, copied
+     * onto the audit row so later renames or role changes do not rewrite it.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    private static function actorSnapshot(Database $db, ?int $userId): array
+    {
+        if ($userId === null) {
+            return [null, null];
+        }
+        if (!array_key_exists($userId, self::$actors)) {
+            $row = $db->fetch('SELECT u.username, r.code FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?', [$userId]);
+            self::$actors[$userId] = $row === null ? [null, null] : [(string) $row['username'], (string) $row['code']];
+        }
+        return self::$actors[$userId];
+    }
+
+    /** Forgets cached actor names (after a role change, and between tests). */
+    public static function forgetActors(): void
+    {
+        self::$actors = [];
+    }
+
+    /** True for keys that hold a secret: password, token, secret, api key (any spelling around them). */
+    private static function isSecretKey(string $key): bool
+    {
+        $k = strtolower($key);
+        if (in_array($k, ['must_change_password', 'password_changed_at', 'other_sessions_signed_out'], true)) {
+            return false;   // flags and dates about a password, not the password
+        }
+        if (in_array($k, self::MASK, true)) {
+            return true;
+        }
+        foreach (['password', 'passwd', 'token', 'secret', 'api_key', 'apikey', 'app_key', 'session_id'] as $needle) {
+            if (str_contains($k, $needle)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** @param array<string, mixed> $data @return array<string, mixed> */
     private static function mask(array $data): array
     {
         foreach ($data as $k => $v) {
-            if (is_string($k) && in_array(strtolower($k), self::MASK, true)) {
+            if (is_string($k) && self::isSecretKey($k)) {
                 $data[$k] = '***';
             } elseif (is_array($v)) {
                 $data[$k] = self::mask($v);

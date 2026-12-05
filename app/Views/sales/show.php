@@ -62,7 +62,8 @@ foreach ($payments as $p) {
             </div>
             <?php
             $cols = [
-                ['key' => 'product_name', 'label' => 'Product', 'render' => static fn ($i) => '<a href="' . e(route('products.show', ['id' => $i['product_id']])) . '">' . e($i['product_name']) . '</a><div class="small text-body-secondary">' . e($i['sku']) . '</div>'],
+                ['key' => 'product_name', 'label' => 'Product', 'render' => static fn ($i) => '<a href="' . e(route('products.show', ['id' => $i['product_id']])) . '">' . e($i['product_name']) . '</a><div class="small text-body-secondary">' . e($i['sku'])
+                    . (isset($i['current_product_name']) && $i['current_product_name'] !== $i['product_name'] ? ' · now named ' . e($i['current_product_name']) : '') . '</div>'],
                 ['key' => 'qty', 'label' => 'Qty', 'align' => 'end', 'render' => static fn ($i) => e(number_format((int) $i['qty'])) . ' <span class="small text-body-secondary">' . e($i['unit'] ?? '') . '</span>'],
                 ['key' => 'unit_price', 'label' => 'Price', 'align' => 'end', 'render' => static fn ($i) => e(peso($i['unit_price']))],
                 ['key' => 'discount', 'label' => 'Discount', 'align' => 'end', 'render' => static fn ($i) => (float) $i['discount'] > 0 ? e(peso($i['discount'])) : '—'],

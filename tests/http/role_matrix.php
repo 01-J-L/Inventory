@@ -114,7 +114,7 @@ $pathFor = static function (string $path) use ($ids, $payment): ?string {
 $browsers = [];
 foreach ($roles as $role) {
     $b = new Browser($base);
-    $b->login("qam_{$role}_{$sfx}", $password);
+    $b->login("qam_{$role}_{$sfx}", $password, '/', Browser::portalFor($role));
     $browsers[$role] = $b;
 }
 $tokens = array_map(static fn (Browser $b) => Browser::token($b->get('/account')), $browsers);

@@ -24,6 +24,10 @@ final class AuthMiddleware implements MiddlewareInterface
     {
         $user = requireLogin();
 
+        // MAIN / KMB: staff always work in their home business; Owner and
+        // Admin in the one they chose. Applied before any business query runs.
+        \App\Core\Business::applyForUser($user, \App\Core\Auth::service()->database());
+
         if ((int) $user['must_change_password'] === 1) {
             $router = App::router();
             $allowed = [$router->pathFor('account.password'), $router->pathFor('account.password.update'), $router->pathFor('logout')];

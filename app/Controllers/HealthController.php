@@ -27,7 +27,9 @@ final class HealthController extends Controller
         try {
             return !(new \App\Services\AdminSetupService(\App\Core\Database::instance()))->activeAdminExists();
         } catch (\Throwable) {
-            return true;   // no database yet: the details are what the installer needs to fix it
+            // No database yet: the details are what the installer needs to fix it.
+            // In production a database outage must not show the set-up to the network.
+            return Config::get('app.env') !== 'production';
         }
     }
 

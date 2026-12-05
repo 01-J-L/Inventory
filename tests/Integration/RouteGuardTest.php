@@ -63,6 +63,16 @@ final class RouteGuardTest extends TestCase
             if (in_array($name, $signedIn, true)) {
                 continue;
             }
+            $roleRoutes = (array) Config::get('permissions.role_routes', []);
+            if (isset($roleRoutes[$name])) {
+                $want = 'role:' . $roleRoutes[$name];
+                if (!in_array($want, $mw, true)) {
+                    $problems[] = "{$name}: one-role page without '{$want}'";
+                } elseif (array_search('auth', $mw, true) > array_search($want, $mw, true)) {
+                    $problems[] = "{$name}: 'role' runs before 'auth'";
+                }
+                continue;
+            }
             if ($permissionMw === []) {
                 $problems[] = "{$name}: module route without a 'permission:' check";
                 continue;

@@ -58,6 +58,21 @@ final class SeederService
         }
 
         $done = [];
+        // The workbook's products, distributors and account belong to MAIN.
+        $previous = \App\Core\Business::id();
+        \App\Core\Business::use(\App\Core\Business::MAIN);
+        try {
+            $done = $this->seedAll($runner, $log);
+        } finally {
+            $previous === null ? \App\Core\Business::unscoped() : \App\Core\Business::use($previous);
+        }
+        return $done;
+    }
+
+    /** @param callable(string): void $log @return list<string> */
+    private function seedAll(MigrationService $runner, callable $log): array
+    {
+        $done = [];
         foreach ($this->seedFiles() as $file) {
             if ($file === '01_roles_permissions.sql') {
                 $change = $this->syncPermissions();

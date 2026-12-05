@@ -95,6 +95,7 @@ final class ErrorHandler
                 'expired' => 'You were signed out after a period of inactivity. Please sign in again.',
                 'revoked' => 'Your session has ended. Please sign in again.',
                 'inactive' => 'This account has been deactivated. Please contact your Administrator.',
+                'role_changed' => 'Your account role was changed. Please sign in again on the matching sign-in page.',
                 default => null,
             };
             if ($notice !== null) {
@@ -102,7 +103,13 @@ final class ErrorHandler
             }
             $next = $request !== null && $request->isMethod('GET') ? $request->path() : '/';
             $params = $next !== '/' ? ['next' => $next] : [];
-            return Response::redirect(route('login', $params));
+            $path = $request?->path() ?? '/';
+            $loginRoute = match (true) {
+                $path === '/owner' || str_starts_with($path, '/owner/') => 'owner.login',
+                $path === '/admin' || str_starts_with($path, '/admin/') => 'admin.login',
+                default => 'login',
+            };
+            return Response::redirect(route($loginRoute, $params));
         }
 
         if ($e instanceof HttpException) {

@@ -292,7 +292,7 @@ try {
     $browsers = [];
     foreach (['warehouse' => $qaWh, 'finance' => $qaUser, 'owner' => $qaOwn] as $role => $username) {
         $b = new Browser($base);
-        $b->login($username, $password);
+        $b->login($username, $password, '/', Browser::portalFor($role));
         $browsers[$role] = $b;
         $bad = [];
         foreach ($pages as $p) {
@@ -544,7 +544,7 @@ try {
     $qaAdm = 'qa_adm_' . $suffix;
     $qaAdmId = $makeRoleUser('admin', $qaAdm);
     $adminB = new Browser($base);
-    $adminB->login($qaAdm, $password);
+    $adminB->login($qaAdm, $password, '/', 'admin');
     $browsers['admin'] = $adminB;
     $adminPages = ['/users', '/users/permissions', '/settings', '/users/' . $qaWhId];
     foreach ($browsers as $role => $b) {
@@ -723,6 +723,35 @@ try {
     $check(count($getPages) . ' pages × ' . count($payloads) . ' hostile values in ' . count($params) . ' parameters: no server error, no SQL error', $broken === [], implode(', ', array_unique($broken)));
     $check('… and no hostile value is reflected unescaped (XSS)', $reflected === [], implode(', ', array_unique($reflected)));
     $check('… and the users table is still there', (int) $db->fetchValue('SELECT COUNT(*) FROM users') > 0);
+
+    // ---------------------------------------------------------------
+    echo "\nSeparate Owner and Admin sign-in pages\n";
+    if (!isset($qaAdm)) {
+        $qaAdm = 'qa_adm_' . $suffix;
+        $qaAdmId = $makeRoleUser('admin', $qaAdm);
+    }
+    $portalCases = [
+        // [username, page, may sign in?]
+        [$qaOwn, 'owner', true], [$qaOwn, 'admin', false], [$qaOwn, 'staff', false],
+        [$qaAdm, 'admin', true], [$qaAdm, 'owner', false], [$qaAdm, 'staff', false],
+        [$qaWh, 'staff', true], [$qaWh, 'owner', false], [$qaWh, 'admin', false],
+    ];
+    foreach ($portalCases as [$u, $portal, $ok]) {
+        $pb = new Browser($base);
+        $r = $pb->login($u, $password, '/', $portal);
+        $signedIn = $r['status'] === 302 && !preg_match('#/(login|ownerlogin|adminlogin)(\?|$)#', $location($r));
+        $check("{$u} at the {$portal} page: " . ($ok ? 'signed in' : 'refused'), $signedIn === $ok, $location($r));
+    }
+    $ob = new Browser($base);
+    $ob->login($qaOwn, $password, '/', 'owner');
+    $ab = new Browser($base);
+    $ab->login($qaAdm, $password, '/', 'admin');
+    $check('Owner opens /owner (200)', $ob->get('/owner')['status'] === 200);
+    $check('Owner typing /admin gets 403', $ob->get('/admin')['status'] === 403);
+    $check('Admin opens /admin (200)', $ab->get('/admin')['status'] === 200);
+    $check('Admin typing /owner gets 403', $ab->get('/owner')['status'] === 403);
+    $check('signed out, /owner goes to the Owner sign-in page', str_contains($location($anon->get('/owner')), '/ownerlogin'));
+    $check('signed out, /admin goes to the Admin sign-in page', str_contains($location($anon->get('/admin')), '/adminlogin'));
 
     // ---------------------------------------------------------------
     echo "\nFiles that must never be served\n";

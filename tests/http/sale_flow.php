@@ -98,7 +98,7 @@ try {
     $fin = new Browser($base);
     $fin->login("qas_finance_{$sfx}", $password);
     $own = new Browser($base);
-    $own->login("qas_owner_{$sfx}", $password);
+    $own->login("qas_owner_{$sfx}", $password, '/', 'owner');
 
     echo "\nSelling\n";
     $pos = $fin->get('/pos')['body'];

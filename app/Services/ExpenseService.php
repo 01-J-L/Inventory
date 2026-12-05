@@ -178,6 +178,7 @@ final class ExpenseService
             return $this->db->transaction(function (Database $db) use ($cat, $acct, $date, $description, $amountRaw, $method, $ref, $stored, $actorId): int {
                 $nowUtc = $this->nowUtc();
                 $amount = Money::fromCents(Money::toCents($amountRaw));
+                FinanceService::assertCanPayOut($db, (int) $acct, Money::toCents($amountRaw));
                 $catName = (string) $db->fetchValue('SELECT name FROM expense_categories WHERE id = ?', [(int) $cat]);
                 $id = $db->insert('expenses', [
                     'expense_category_id' => (int) $cat, 'financial_account_id' => (int) $acct, 'expense_date' => $date,

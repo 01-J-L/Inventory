@@ -18,6 +18,8 @@ return [
         'heading' => null,
         'items' => [
             ['label' => 'Dashboard', 'route' => 'home', 'icon' => 'home', 'permissions' => '*'],
+            ['label' => 'Owner dashboard', 'route' => 'owner.dashboard', 'icon' => 'chart', 'permissions' => '*', 'roles' => ['owner']],
+            ['label' => 'Admin dashboard', 'route' => 'admin.dashboard', 'icon' => 'shield', 'permissions' => '*', 'roles' => ['admin']],
         ],
     ],
     [

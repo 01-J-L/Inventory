@@ -156,3 +156,21 @@ $describe = static function (array $h) use ($labels): string {
         </div>
     </div>
 </div>
+
+<?php /** @var list<array<string, mixed>> $prices */ $prices ??= []; ?>
+<div class="card mt-4">
+    <div class="card-header"><h2 class="section-title">Price and cost history</h2></div>
+    <div class="card-body text-xs text-slate-500">Each price applies from its date until the next change. Past sales and stock-in keep the price and cost they were recorded with.</div>
+    <?= View::component('data_table', [
+        'caption' => 'Price and cost history',
+        'empty' => 'No price history recorded yet.',
+        'columns' => [
+            ['key' => 'effective_from', 'label' => 'In force from', 'render' => static fn ($r) => e(local_datetime($r['effective_from']))],
+            ['key' => 'cost_price', 'label' => 'Cost price', 'align' => 'end', 'render' => static fn ($r) => e(money_or_dash($r['cost_price']))],
+            ['key' => 'selling_price', 'label' => 'Selling price', 'align' => 'end', 'render' => static fn ($r) => e(money_or_dash($r['selling_price']))],
+            ['key' => 'reason', 'label' => 'Reason'],
+            ['key' => 'user_name', 'label' => 'By', 'render' => static fn ($r) => e($r['user_name'] ?? 'System')],
+        ],
+        'rows' => $prices,
+    ]) ?>
+</div>

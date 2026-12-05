@@ -60,6 +60,10 @@ if ($editing && $product['supplier_id'] && !isset($supplierOptions[$product['sup
                             'attrs' => ['min' => 0, 'step' => '0.01', 'inputmode' => 'decimal']]) ?></div>
                     </div>
                     <p class="-mt-2 text-xs text-slate-500">Cost price is the supplier's price per unit. Stock-in updates the average cost automatically.</p>
+                    <?php if (!empty($product['id'])): ?>
+                        <?= View::component('form_field', ['name' => 'change_reason', 'label' => 'Reason for a price or cost change (optional)', 'value' => $v('change_reason'),
+                            'help' => 'Saved in the price history. New prices apply to new sales only; past sales keep their recorded price and cost.', 'attrs' => ['maxlength' => 255]]) ?>
+                    <?php endif; ?>
                 </div>
             </div>
             <div class="card">

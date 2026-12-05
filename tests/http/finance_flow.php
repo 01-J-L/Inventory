@@ -76,7 +76,7 @@ try {
     $wh = new Browser($base);
     $wh->login("qaf2_warehouse_{$sfx}", $password);
     $own = new Browser($base);
-    $own->login("qaf2_owner_{$sfx}", $password);
+    $own->login("qaf2_owner_{$sfx}", $password, '/', 'owner');
 
     echo "\nAccounts\n";
     $page = $fin->get('/funds/accounts');

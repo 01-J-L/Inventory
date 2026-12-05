@@ -8,7 +8,8 @@ declare(strict_types=1);
  *   php bin/install.php
  *   php bin/install.php --name="Juan Dela Cruz" --username=jdelacruz --email=juan@example.com --password=Secret123
  *
- * Pressing Enter accepts the defaults: username "admin", password "admin".
+ * Pressing Enter accepts the defaults: username "admin" and a random one-time
+ * password (shown once). The password must be changed at the first sign-in.
  * The password can be changed after signing in (My account > Change password).
  * Runs only while no active Admin exists.
  */
@@ -59,19 +60,18 @@ try {
     $name = $ask('Full name', $options['name'] ?? null, 'Administrator');
     $username = $ask('Username (letters, numbers, - and _)', $options['username'] ?? null, 'admin');
     $email = $ask('Email', $options['email'] ?? null, 'admin@naturganic.local');
-    $password = (string) ($options['password'] ?? 'admin');
-    if ($password === '') {
-        $password = 'admin';
-    }
-
-    $result = $setup->createFirstAdmin($name, $username, $email, $password, false);
+    // No well-known default password (security audit 2026-12): unless --password= is given,
+    // a random one-time password is generated and shown once. Either way the Admin must
+    // replace it at the first sign-in (on /adminlogin).
+    $password = (string) ($options['password'] ?? '');
+    $result = $setup->createFirstAdmin($name, $username, $email, $password !== '' ? $password : null, true);
 
     echo PHP_EOL;
     echo "Admin account created.\n\n";
     echo "  Full name:  {$name}\n";
     echo "  Username:   {$result['username']}\n";
     echo "  Password:   {$result['password']}\n\n";
-    echo "Sign in, then change this password from the account menu (My account > Change password).\n";
+    echo "Sign in at /adminlogin with this one-time password. You will be asked to choose your own password straight away.\n";
     exit(0);
 } catch (Throwable $e) {
     fwrite(STDERR, PHP_EOL . 'ERROR: ' . Database::safeMessage($e) . PHP_EOL);

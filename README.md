@@ -4,7 +4,13 @@ Point of Sale and Inventory Management System for Naturganic Corpo, written in
 **native PHP 8.2+ with MySQL/MariaDB**. It uses no framework; Composer installs
 only PhpSpreadsheet.
 
-**Current status: Phase 5 (Dashboard and user interface) complete.**
+**Current status: all modules built (Phases 1–14), plus the December 2026
+work: MAIN and KMB as separate businesses with a switcher (section 2.10), a
+redesigned point of sale, separate Owner and Admin sign-in, frozen product snapshots on every
+sale and purchase line, effective-dated price history, physical counts with
+variance, exact integer cost arithmetic and automatic pre-migration backups.
+See [docs/AUDIT_2026-12.md](docs/AUDIT_2026-12.md) and
+[docs/REPORT_MAIN_KMB_2026-12.md](docs/REPORT_MAIN_KMB_2026-12.md).**
 - Phase 1 provides routing, PDO, sessions, CSRF, error handling and `/health`.
 - Phase 2 provides the 28-table schema, with integrity enforced by the database
   itself, the permission matrix, the workbook's products and distributors, and
@@ -16,9 +22,9 @@ only PhpSpreadsheet.
 - Phase 5 adds the Bootstrap 5 interface and a role-specific dashboard: each
   role sees only the figures and menu items it is allowed to.
 
-The business modules (products, stock-in, POS, finance, reports, users)
-arrive in Phases 6–15. See [docs/DATABASE.md](docs/DATABASE.md)
-for the database reference.
+Phases 6–14 (products, stock-in, POS, distributors, finance, reports, users,
+Excel import, final audit) are documented in section 8. See
+[docs/DATABASE.md](docs/DATABASE.md) for the database reference.
 
 ---
 
@@ -119,10 +125,10 @@ C:\xampp\php\php.exe bin\install.php
 * `migrate.php --seed` creates the 28 tables and loads the roles, permissions,
   settings, and the 13 products and 4 distributors from the workbook.
 * `install.php` creates the first Admin. Press **Enter** at each prompt to accept
-  the defaults: username **`admin`**, password **`admin`**. You can override the
-  name, username, email and password with `--name=`, `--username=`, `--email=`
-  and `--password=`. The password can be changed after signing in from
-  *My account → Change password*.
+  the defaults: username **`admin`** and a **random one-time password**, shown
+  once. You can override the name, username, email and password with `--name=`,
+  `--username=`, `--email=` and `--password=`. Either way the password must be
+  replaced at the first sign-in (there is no well-known default password).
 
 If you prefer phpMyAdmin: **Import** `database/schema.sql`, then
 `database/seed.sql`, then run `install.php`. See
@@ -145,11 +151,22 @@ automatically.
 
 ### 2.9 Sign in for the first time
 
-1. Open **http://localhost/naturganic-pos/public/**. You'll be sent to the
-   sign-in page.
-2. Sign in with username **`admin`** and password **`admin`**.
-3. Change the password whenever you like from the account menu
-   (*My account → Change password*). The next sign-in uses the new password.
+There are three sign-in pages. Each accepts only its own roles, and the role is
+checked on the server, so using the wrong page is refused:
+
+| Page | Who signs in there |
+| --- | --- |
+| `/adminlogin` | Admin accounts |
+| `/ownerlogin` | the Owner |
+| `/login` | Warehouse and Finance staff (cashiers) |
+
+1. Open **http://localhost/naturganic-pos/public/adminlogin**.
+2. Sign in with username **`admin`** and the **one-time password** that
+   `install.php` printed.
+3. You are asked to choose your own password straight away. Then you land on
+   the Admin dashboard (`/admin`).
+4. Create the Owner and staff accounts under *Users*. The Owner signs in at
+   `/ownerlogin` and lands on the Owner dashboard (`/owner`).
 
 Forgot the password? Run `C:\xampp\php\php.exe bin\user.php reset-link <username>`
 and open the link it prints.
@@ -158,6 +175,27 @@ and open the link it prints.
 > security settings (`security.ip_max_failures`,
 > `security.admin_reset_link_hours`) without touching your data. The app uses
 > safe defaults until you do.
+
+### 2.10 Two businesses: MAIN and KMB
+
+The system keeps two businesses, **MAIN** and **KMB**, with completely
+separate products, stock, sales, distributors, suppliers, purchases, expenses,
+funds, reports and settings (name, address, TIN, receipt text, prefixes).
+
+- **Owner and Admin** switch with the selector beside the logo in the top bar
+  (`MAIN ▾`). Switching only changes what is shown; it never moves, merges or
+  edits a record.
+- **Warehouse and Finance staff** always work in their *home business* (set
+  per user under *Users → Edit → Business*); they see the business name but
+  no switcher.
+- The separation is enforced by the database: each business-owned table is
+  stored as `<name>_all` with a `business_id`, a view with the original name
+  shows the active business only, and triggers refuse writes to, or links
+  with, the other business. See `database/migrations/0012_business_separation_main_kmb.sql`.
+- All existing records belong to MAIN. KMB starts empty, with one zero-balance
+  *Cash on Hand* account; record its opening balance under *Funds*.
+- **Future migrations** must `ALTER TABLE <name>_all` (not the view);
+  `php bin/migrate.php` recreates the views afterwards.
 
 ---
 

@@ -217,6 +217,7 @@ INSERT INTO system_settings (setting_key, setting_value, value_type, setting_gro
 ('sales.payment_methods',        '["cash","gcash","bank_transfer","cheque"]', 'json', 'sales', 'Accepted payment methods (Q3)'),
 ('sales.max_line_discount_pct',  '100',              'decimal', 'sales',     'Highest line discount as % of the line (Q10: no cap)'),
 ('sales.void_requires_reason',   '1',                'bool',    'sales',     'A reason must be typed to void a sale (Q11)'),
+('finance.allow_negative_balance', '1',             'bool',    'sales',     'Money accounts may go below zero when paying out (expenses, supplier payments, transfers)'),
 
 ('security.login_max_attempts',  '5',                'int',     'security',  'Failed logins before a temporary lock'),
 ('security.lockout_minutes',     '15',               'int',     'security',  'Minutes an account stays locked'),
@@ -276,4 +277,28 @@ ON DUPLICATE KEY UPDATE id = id;
 INSERT INTO financial_accounts (name, account_type) VALUES
 ('Cash on Hand', 'cash')
 ON DUPLICATE KEY UPDATE id = id;
+
+-- >>> 04_business_settings.sql
+-- =====================================================================
+-- 04  KMB's own business identity. Shared defaults live in system_settings;
+--     values a business saves (Settings page) override them for that business only.
+-- =====================================================================
+-- Safe to run again: existing values (changed by an Admin) are kept.
+-- KMB never inherits MAIN's name, address, TIN or receipt text, and numbers
+-- its documents with its own prefixes.
+-- =====================================================================
+
+INSERT IGNORE INTO business_settings (business_id, setting_key, setting_value)
+SELECT 2, s.setting_key, v.val FROM system_settings s JOIN (
+              SELECT 'company.name' AS k, 'KMB' AS val
+    UNION ALL SELECT 'company.address', ''
+    UNION ALL SELECT 'company.phone', ''
+    UNION ALL SELECT 'company.email', ''
+    UNION ALL SELECT 'company.tin', ''
+    UNION ALL SELECT 'receipt.header', ''
+    UNION ALL SELECT 'receipt.footer', 'Thank you!'
+    UNION ALL SELECT 'sales.order_prefix', 'KSO'
+    UNION ALL SELECT 'sales.purchase_prefix', 'KPO'
+    UNION ALL SELECT 'inventory.sku_prefix', 'KMB-'
+) v ON v.k = s.setting_key;
 

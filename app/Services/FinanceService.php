@@ -103,6 +103,34 @@ final class FinanceService
         return $rows;
     }
 
+    /**
+     * Refuses a payment out that would take an account below zero, unless the
+     * setting finance.allow_negative_balance allows it. Locks the account row
+     * first, so two payments at the same moment cannot both pass the check.
+     * Applies to money the business chooses to pay out (expenses, supplier
+     * payments and deposits, withdrawals and other manual entries, transfers).
+     * Corrections (reversals and voids) are never blocked: undoing a recorded
+     * receipt must always be possible.
+     */
+    public static function assertCanPayOut(Database $db, int $accountId, int $amountCents): void
+    {
+        if (SettingsService::bool('finance.allow_negative_balance', true)) {
+            return;
+        }
+        $acct = $db->fetch('SELECT id, name FROM financial_accounts WHERE id = ? FOR UPDATE', [$accountId]);
+        if ($acct === null) {
+            throw new DomainException('Account not found.');
+        }
+        $balance = Money::toCents((string) $db->fetchValue(
+            "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) FROM funds_transactions WHERE financial_account_id = ?",
+            [$accountId]
+        ));
+        if ($balance < $amountCents) {
+            throw new DomainException("{$acct['name']} has " . peso(Money::fromCents($balance)) . '; paying ' . peso(Money::fromCents($amountCents))
+                . ' would make it negative. Record the money coming in first (opening balance, deposit or transfer), or choose another account.');
+        }
+    }
+
     public function balance(int $accountId, ?string $asOf = null): string
     {
         $sql = "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) FROM funds_transactions WHERE financial_account_id = ?";
@@ -319,6 +347,9 @@ final class FinanceService
         [$type, $dir, $source] = self::ENTRY_KINDS[$kind];
         return $this->db->transaction(function (Database $db) use ($account, $amount, $date, $description, $ref, $type, $dir, $source, $kind, $actorId): int {
             $db->fetch('SELECT id FROM financial_accounts WHERE id = ? FOR UPDATE', [$account]);
+            if ($dir === 'out') {
+                self::assertCanPayOut($db, $account, $amount);
+            }
             $id = $this->insertTxn($db, [
                 'financial_account_id' => $account, 'txn_date' => $date, 'direction' => $dir, 'amount' => Money::fromCents($amount),
                 'txn_type' => $type, 'source_type' => $source, 'reference_no' => $ref, 'description' => (string) $description,
@@ -348,6 +379,7 @@ final class FinanceService
         }
         return $this->db->transaction(function (Database $db) use ($from, $to, $amount, $date, $note, $ref, $actorId): array {
             $names = array_column($db->fetchAll('SELECT id, name FROM financial_accounts WHERE id IN (?, ?) ORDER BY id FOR UPDATE', [$from, $to]), 'name', 'id');
+            self::assertCanPayOut($db, $from, $amount);
             $out = $this->insertTxn($db, [
                 'financial_account_id' => $from, 'txn_date' => $date, 'direction' => 'out', 'amount' => Money::fromCents($amount),
                 'txn_type' => 'transfer', 'source_type' => 'transfer', 'reference_no' => $ref,
@@ -436,6 +468,7 @@ final class FinanceService
             throw new ValidationException($errors, $input);
         }
         return $this->db->transaction(function (Database $db) use ($supplier, $account, $amount, $date, $method, $ref, $remarks, $actorId): int {
+            self::assertCanPayOut($db, $account, $amount);
             $nowUtc = $this->nowUtc();
             $pid = $db->insert('supplier_payments', [
                 'supplier_id' => (int) $supplier['id'], 'purchase_id' => null, 'financial_account_id' => $account, 'payment_date' => $date,

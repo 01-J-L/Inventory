@@ -4,9 +4,13 @@
 /storage/sessions/*
 /storage/private_uploads/*
 /storage/exports/*
+/storage/backups/*
+/storage/qa-mysql/
+.env.qa-backup
 /storage/cache/*
 !/storage/**/.gitkeep
 !/storage/private_uploads/.htaccess
+!/storage/backups/.htaccess
 /.idea/
 /.vscode/
 .DS_Store

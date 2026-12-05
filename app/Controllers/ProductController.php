@@ -71,6 +71,7 @@ final class ProductController extends Controller
             'product' => $product,
             'movements' => (new InventoryService(Database::instance()))->movements(['product' => (string) $id], 1, 10)['data'],
             'history' => $this->products()->history($id, 30),
+            'prices' => $this->products()->priceHistory($id, 30),
         ]);
     }
 

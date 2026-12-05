@@ -87,6 +87,18 @@ final class IntegrityService
                 'SELECT MIN(id) AS id FROM sales_orders GROUP BY order_number HAVING COUNT(*) > 1
                  UNION SELECT MIN(id) FROM sales_orders WHERE idempotency_key IS NOT NULL GROUP BY idempotency_key HAVING COUNT(*) > 1',
                 'No sale was processed twice.'],
+            ['Sales', 'Line cost = qty × frozen unit cost (COGS)',
+                'SELECT id FROM sales_order_items WHERE line_cost <> ROUND(qty * unit_cost, 2)',
+                'Cost of goods sold comes from the cost frozen on each line.'],
+            ['History', 'Every sale and stock-in line keeps the product as it was',
+                "SELECT id FROM sales_order_items WHERE product_sku IS NULL OR product_name IS NULL OR product_sku = '' OR product_name = ''
+                 UNION SELECT purchase_id FROM purchase_items WHERE product_sku IS NULL OR product_name IS NULL OR product_sku = '' OR product_name = ''",
+                'Receipts and stock-in documents show the name and SKU used at the time.'],
+            ['History', 'Current price and cost match the latest price history entry',
+                'SELECT p.id FROM products p
+                  LEFT JOIN product_price_history h ON h.id = (SELECT h2.id FROM product_price_history h2 WHERE h2.product_id = p.id ORDER BY h2.effective_from DESC, h2.id DESC LIMIT 1)
+                  WHERE h.id IS NULL OR NOT (p.cost_price <=> h.cost_price) OR NOT (p.selling_price <=> h.selling_price)',
+                'Every price change was recorded with its date, reason and user.'],
             // ------------------------------------------------------------ purchases
             ['Purchases', 'Purchase lines and totals add up',
                 'SELECT p.id FROM purchases p WHERE p.subtotal <> (SELECT SUM(i.line_total) FROM purchase_items i WHERE i.purchase_id = p.id)
@@ -118,6 +130,26 @@ final class IntegrityService
             ['Funds', 'No amount is zero or negative',
                 'SELECT id FROM funds_transactions WHERE amount <= 0 UNION SELECT id FROM payments WHERE amount <= 0 UNION SELECT id FROM expenses WHERE amount <= 0',
                 'Direction carries the sign; amounts are always positive.'],
+            // ------------------------------------------------------------ MAIN / KMB separation
+            ['Businesses', 'No record is linked to another business\'s record',
+                'SELECT i.id FROM sales_order_items_all i JOIN sales_orders_all o ON o.id = i.sales_order_id WHERE i.business_id <> o.business_id
+                 UNION SELECT i.id FROM sales_order_items_all i JOIN products_all p ON p.id = i.product_id WHERE i.business_id <> p.business_id
+                 UNION SELECT i.id FROM purchase_items_all i JOIN purchases_all pu ON pu.id = i.purchase_id WHERE i.business_id <> pu.business_id
+                 UNION SELECT i.id FROM purchase_items_all i JOIN products_all p ON p.id = i.product_id WHERE i.business_id <> p.business_id
+                 UNION SELECT m.id FROM inventory_movements_all m JOIN products_all p ON p.id = m.product_id WHERE m.business_id <> p.business_id
+                 UNION SELECT pm.id FROM payments_all pm JOIN financial_accounts_all a ON a.id = pm.financial_account_id WHERE pm.business_id <> a.business_id
+                 UNION SELECT pm.id FROM payments_all pm JOIN sales_orders_all o ON o.id = pm.sales_order_id WHERE pm.business_id <> o.business_id
+                 UNION SELECT pm.id FROM payments_all pm JOIN distributors_all d ON d.id = pm.distributor_id WHERE pm.business_id <> d.business_id
+                 UNION SELECT o.id FROM sales_orders_all o JOIN distributors_all d ON d.id = o.distributor_id WHERE o.business_id <> d.business_id
+                 UNION SELECT t.id FROM funds_transactions_all t JOIN financial_accounts_all a ON a.id = t.financial_account_id WHERE t.business_id <> a.business_id
+                 UNION SELECT e.id FROM expenses_all e JOIN financial_accounts_all a ON a.id = e.financial_account_id WHERE e.business_id <> a.business_id
+                 UNION SELECT e.id FROM expenses_all e JOIN expense_categories_all c ON c.id = e.expense_category_id WHERE e.business_id <> c.business_id
+                 UNION SELECT sp.id FROM supplier_payments_all sp JOIN suppliers_all s ON s.id = sp.supplier_id WHERE sp.business_id <> s.business_id
+                 UNION SELECT sp.id FROM supplier_payments_all sp JOIN financial_accounts_all a ON a.id = sp.financial_account_id WHERE sp.business_id <> a.business_id
+                 UNION SELECT pu.id FROM purchases_all pu JOIN suppliers_all s ON s.id = pu.supplier_id WHERE pu.business_id <> s.business_id
+                 UNION SELECT p.id FROM products_all p JOIN product_categories_all c ON c.id = p.category_id WHERE p.business_id <> c.business_id
+                 UNION SELECT p.id FROM products_all p JOIN suppliers_all s ON s.id = p.supplier_id WHERE p.business_id <> s.business_id',
+                'Sales, stock, payments, money and purchases of MAIN and KMB never point at each other.'],
             // ------------------------------------------------------------ audit
             ['Audit', 'Every sale, purchase and expense has its audit entry',
                 "SELECT o.id FROM sales_orders o WHERE NOT EXISTS (SELECT 1 FROM audit_logs a WHERE a.entity_type = 'sales_orders' AND a.entity_id = o.id)

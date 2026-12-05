@@ -347,7 +347,7 @@ final class SaleService
                 if (str_contains($e->getMessage(), 'uq_sales_orders_idempotency') && ($existing = $this->byKey($key)) !== null) {
                     return ['id' => $existing, 'duplicate' => true];
                 }
-                if (str_contains($e->getMessage(), 'uq_sales_orders_number') && $attempt < 5) {
+                if ((str_contains($e->getMessage(), 'uq_sales_orders_business_number') || str_contains($e->getMessage(), 'uq_sales_orders_number')) && $attempt < 5) {
                     continue;
                 }
                 throw $e;
@@ -379,7 +379,9 @@ final class SaleService
         sort($ids);
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $locked = array_column($db->fetchAll(
-            "SELECT id, sku, name, status, selling_price, stock_qty, avg_cost, cost_price FROM products WHERE id IN ({$marks}) ORDER BY id FOR UPDATE", $ids
+            "SELECT p.id, p.sku, p.barcode, p.name, p.unit, p.status, p.selling_price, p.stock_qty, p.avg_cost, p.cost_price, c.name AS category_name
+               FROM products p LEFT JOIN product_categories c ON c.id = p.category_id
+              WHERE p.id IN ({$marks}) ORDER BY p.id FOR UPDATE", $ids
         ), null, 'id');
         $short = [];
         foreach ($v['lines'] as $line) {
@@ -419,15 +421,25 @@ final class SaleService
         $summary = [];
         foreach ($v['lines'] as $line) {
             $p = $locked[$line['product_id']];
-            $unitCost = (float) $p['avg_cost'] > 0 ? (float) $p['avg_cost'] : (float) ($p['cost_price'] ?? 0);
-            $cost4 = (int) round($unitCost * 10000);                 // cost in 1/10,000 peso
-            $lineCost = intdiv($line['qty'] * $cost4 + 50, 100);   // ROUND(qty × unit_cost, 2), as the CHECK computes it
+            // Cost frozen on the line: the moving average, or the listed cost while no stock has a known cost yet.
+            // Whole 1/10,000 pesos from the DECIMAL strings: no float rounding.
+            $cost4 = Money::toUnits4((string) $p['avg_cost']);
+            if ($cost4 <= 0) {
+                $cost4 = Money::toUnits4((string) ($p['cost_price'] ?? '0'));
+            }
+            $lineCost = Money::lineCostCents($line['qty'], $cost4);   // ROUND(qty × unit_cost, 2), as the CHECK computes it
             $itemId = $db->insert('sales_order_items', [
                 'sales_order_id' => $orderId,
                 'product_id' => $line['product_id'],
+                // Product as it was at the moment of sale (renaming it later never rewrites this receipt).
+                'product_sku' => (string) $p['sku'],
+                'product_barcode' => $p['barcode'],
+                'product_name' => (string) $p['name'],
+                'product_category' => $p['category_name'],
+                'product_unit' => $p['unit'],
                 'qty' => $line['qty'],
                 'unit_price' => Money::fromCents($line['unit_price']),
-                'unit_cost' => number_format($cost4 / 10000, 4, '.', ''),
+                'unit_cost' => Money::fromUnits4($cost4),
                 'discount' => Money::fromCents($line['discount']),
                 'line_total' => Money::fromCents($line['line_total']),
                 'line_cost' => Money::fromCents($lineCost),
@@ -438,7 +450,7 @@ final class SaleService
                 'product_id' => $line['product_id'],
                 'movement_type' => 'sale',
                 'qty_change' => -$line['qty'],
-                'unit_cost' => number_format($cost4 / 10000, 4, '.', ''),
+                'unit_cost' => Money::fromUnits4($cost4),
                 'source_type' => 'sales_order_items',
                 'source_id' => $itemId,
                 'reason' => "Sale {$number}",
@@ -513,7 +525,8 @@ final class SaleService
     {
         $prefixSetting = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) SettingsService::get('sales.order_prefix', 'SO'))) ?: 'SO';
         $prefix = $prefixSetting . '-' . str_replace('-', '', $this->today()) . '-';
-        $last = $db->fetchValue('SELECT order_number FROM sales_orders WHERE order_number LIKE ? ORDER BY order_number DESC LIMIT 1 FOR UPDATE', [$prefix . '%']);
+        // Longest first, then highest: "-10000" must sort after "-9999" (plain text order would not).
+        $last = $db->fetchValue('SELECT order_number FROM sales_orders WHERE order_number LIKE ? ORDER BY CHAR_LENGTH(order_number) DESC, order_number DESC LIMIT 1 FOR UPDATE', [$prefix . '%']);
         $n = $last ? (int) substr((string) $last, strlen($prefix)) + 1 : 1;
         return $prefix . str_pad((string) $n, 4, '0', STR_PAD_LEFT);
     }
@@ -650,7 +663,7 @@ final class SaleService
                 throw new DomainException('This sale was already voided.');
             }
             $lines = $db->fetchAll(
-                'SELECT i.id, i.product_id, i.qty, i.unit_cost, p.sku, p.name, p.stock_qty, p.avg_cost
+                'SELECT i.id, i.product_id, i.qty, i.unit_cost, i.product_sku AS sku, i.product_name AS name, p.stock_qty, p.avg_cost
                    FROM sales_order_items i JOIN products p ON p.id = i.product_id
                   WHERE i.sales_order_id = ? ORDER BY p.id FOR UPDATE',
                 [$orderId]
@@ -668,7 +681,7 @@ final class SaleService
                     'created_by' => $actorId,
                     'created_at' => $nowUtc,
                 ]);
-                $avg = InventoryService::weightedAverage((int) $l['stock_qty'], (float) $l['avg_cost'], (int) $l['qty'], (float) $l['unit_cost']);
+                $avg = InventoryService::weightedAverage((int) $l['stock_qty'], (string) $l['avg_cost'], (int) $l['qty'], (string) $l['unit_cost']);
                 $db->execute('UPDATE products SET avg_cost = ? WHERE id = ?', [number_format($avg, 4, '.', ''), (int) $l['product_id']]);
             }
             $payments = $db->fetchAll("SELECT * FROM payments WHERE sales_order_id = ? AND status = 'posted' ORDER BY id FOR UPDATE", [$orderId]);
@@ -693,7 +706,7 @@ final class SaleService
     public function posProducts(): array
     {
         return $this->db->fetchAll(
-            "SELECT p.id, p.sku, p.barcode, p.name, p.unit, p.selling_price, p.stock_qty, c.name AS category
+            "SELECT p.id, p.sku, p.barcode, p.name, p.unit, p.selling_price, p.stock_qty, p.reorder_level, c.name AS category
                FROM products p LEFT JOIN product_categories c ON c.id = p.category_id
               WHERE p.status = 'active' AND p.selling_price IS NOT NULL
               ORDER BY p.name"
@@ -809,7 +822,9 @@ final class SaleService
     public function items(int $orderId): array
     {
         return $this->db->fetchAll(
-            'SELECT i.*, p.sku, p.name AS product_name, p.unit FROM sales_order_items i JOIN products p ON p.id = i.product_id WHERE i.sales_order_id = ? ORDER BY i.id',
+            // The frozen snapshot, not the live product: a receipt shows what was sold, as it was named then.
+            'SELECT i.*, i.product_sku AS sku, i.product_unit AS unit, p.name AS current_product_name
+               FROM sales_order_items i JOIN products p ON p.id = i.product_id WHERE i.sales_order_id = ? ORDER BY i.id',
             [$orderId]
         );
     }

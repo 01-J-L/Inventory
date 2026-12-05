@@ -151,7 +151,24 @@ return [
      * every named route must be listed here or carry a 'permission:' middleware.
      */
     'public_routes' => ['health', 'password.reset', 'password.reset.update'],
-    'guest_routes' => ['login', 'login.attempt', 'password.forgot', 'password.forgot.send'],
+    'guest_routes' => [
+        'login', 'login.attempt', 'password.forgot', 'password.forgot.send',
+        'owner.login', 'owner.login.attempt', 'admin.login', 'admin.login.attempt',
+    ],
+    // Pages for exactly one role, guarded by 'role:<code>' after 'auth' (checked on the
+    // server on every request; an Admin typing /owner gets 403, and the reverse).
+    'role_routes' => ['owner.dashboard' => 'owner', 'admin.dashboard' => 'admin', 'business.switch' => 'owner,admin'],
+
+    /*
+     * Separate sign-in pages. Each accepts only its roles; the role is checked
+     * on the server after the password, and the session remembers the portal,
+     * so if an Admin later moves the account to another role the sign-in ends.
+     */
+    'portals' => [
+        'staff' => ['label' => 'Staff sign-in', 'route' => 'login', 'home' => 'home', 'roles' => ['warehouse', 'finance']],
+        'owner' => ['label' => 'Owner sign-in', 'route' => 'owner.login', 'home' => 'owner.dashboard', 'roles' => ['owner']],
+        'admin' => ['label' => 'Admin sign-in', 'route' => 'admin.login', 'home' => 'admin.dashboard', 'roles' => ['admin']],
+    ],
     // Pages every signed-in user may open, whatever their role (their own account).
     'signed_in_routes' => ['home', 'logout', 'account', 'account.activity', 'account.password', 'account.password.update', 'account.sessions.revoke'],
 ];

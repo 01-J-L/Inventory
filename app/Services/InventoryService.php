@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Core\Database;
 use App\Core\Validator;
 use App\Exceptions\ValidationException;
+use App\Support\Money;
 use DateTimeImmutable;
 use DateTimeZone;
 use DomainException;
@@ -31,6 +32,7 @@ final class InventoryService
         'opening' => 'Opening stock (first count)',
         'adjustment_in' => 'Add stock (count correction, found items)',
         'adjustment_out' => 'Remove stock (damaged, expired, lost, count correction)',
+        'count' => 'Set to a physical count (records the difference)',
     ];
 
     public const MOVEMENT_LABELS = [
@@ -56,6 +58,9 @@ final class InventoryService
      */
     public function adjust(array $input, int $actorId): int
     {
+        if (($input['type'] ?? null) === 'count') {
+            return $this->count($input, $actorId);
+        }
         $v = Validator::make($input, [
             'product_id' => 'required|integer|min:1',
             'type' => 'required|in:opening,adjustment_in,adjustment_out',
@@ -129,13 +134,69 @@ final class InventoryService
         });
     }
 
-    public static function weightedAverage(int $stock, float $avg, int $qty, float $unitCost): float
+    /**
+     * Physical count: the counted quantity replaces the stock on record.
+     * The difference is recorded as one adjustment (in or out) whose reason
+     * keeps the expected quantity, the counted quantity and the variance
+     * (variance = expected - counted; positive means units are missing).
+     * Earlier movements are never touched.
+     *
+     * @param array<string, mixed> $input product_id, counted_qty, reason
+     * @return int movement id
+     */
+    public function count(array $input, int $actorId): int
+    {
+        // The adjustment form sends the counted quantity in its quantity box.
+        if (!isset($input['counted_qty']) || $input['counted_qty'] === '') {
+            $input['counted_qty'] = $input['qty'] ?? null;
+        }
+        $v = Validator::make($input, [
+            'product_id' => 'required|integer|min:1',
+            'counted_qty' => 'required|integer|min:0|max:1000000',
+            'reason' => 'required|string|min:3|max:180',
+        ], ['product_id' => 'Product', 'counted_qty' => 'Counted quantity', 'reason' => 'Reason']);
+        if ($v->fails()) {
+            throw new ValidationException($v->errors(), $input);
+        }
+        $d = $v->validated();
+        $productId = (int) $d['product_id'];
+        $counted = (int) $d['counted_qty'];
+
+        return $this->db->transaction(function (Database $db) use ($productId, $counted, $d, $actorId): int {
+            $p = $db->fetch('SELECT id, name, status, stock_qty FROM products WHERE id = ? FOR UPDATE', [$productId])
+                ?? throw new DomainException('Product not found.');
+            $expected = (int) $p['stock_qty'];
+            $variance = $expected - $counted;
+            if ($variance === 0) {
+                throw new DomainException("The count matches the stock on record ({$expected}). Nothing was recorded.");
+            }
+            $reason = sprintf('Physical count: expected %d, counted %d, variance %+d. %s', $expected, $counted, $variance, trim((string) $d['reason']));
+            $movementId = $this->adjust([
+                'product_id' => (string) $productId,
+                'type' => $variance > 0 ? 'adjustment_out' : 'adjustment_in',
+                'qty' => (string) abs($variance),
+                'reason' => mb_substr($reason, 0, 255),
+            ], $actorId);
+            AuditService::log('inventory.counted', 'products', $productId, ['stock_qty' => $expected], [
+                'counted_qty' => $counted, 'variance' => $variance, 'movement_id' => $movementId, 'reason' => trim((string) $d['reason']),
+            ], $db, $actorId);
+            return $movementId;
+        });
+    }
+
+    /**
+     * Moving weighted average after units come in, to 4 decimals.
+     * Computed in whole 1/10,000 pesos (integers), so no float rounding drift.
+     */
+    public static function weightedAverage(int $stock, float|string $avg, int $qty, float|string $unitCost): float
     {
         $total = $stock + $qty;
+        $avg4 = Money::toUnits4($avg);
         if ($total <= 0) {
-            return $avg;
+            return $avg4 / 10000;
         }
-        return round(($stock * $avg + $qty * $unitCost) / $total, 4);
+        $new4 = Money::divRound($stock * $avg4 + $qty * Money::toUnits4($unitCost), $total);
+        return $new4 / 10000;
     }
 
     /**
@@ -171,8 +232,8 @@ final class InventoryService
 
         $totals = $this->db->fetch(
             "SELECT COUNT(*) AS products, COALESCE(SUM(p.stock_qty), 0) AS units,
-                    COALESCE(SUM(p.stock_qty * p.avg_cost), 0) AS cost_value,
-                    COALESCE(SUM(p.stock_qty * COALESCE(p.selling_price, 0)), 0) AS retail_value,
+                    COALESCE(SUM(ROUND(p.stock_qty * p.avg_cost, 2)), 0) AS cost_value,
+                    COALESCE(SUM(ROUND(p.stock_qty * COALESCE(p.selling_price, 0), 2)), 0) AS retail_value,
                     COALESCE(SUM(p.stock_qty = 0), 0) AS out_count,
                     COALESCE(SUM(p.stock_qty > 0 AND p.stock_qty <= p.reorder_level), 0) AS low_count
                FROM products p WHERE {$sqlWhere}",

@@ -3,7 +3,10 @@
 declare(strict_types=1);
 
 use App\Controllers\AccountController;
+use App\Controllers\AdminController;
+use App\Controllers\OwnerController;
 use App\Controllers\AuthController;
+use App\Controllers\BusinessController;
 use App\Controllers\CategoryController;
 use App\Controllers\DistributorController;
 use App\Controllers\ExpenseController;
@@ -41,8 +44,16 @@ $router->post('/reset-password/{token:[0-9a-f]{64}}', [PasswordResetController::
 
 // --- Signed-out visitors only ----------------------------------------
 $router->group(['middleware' => ['guest']], function (Router $r): void {
+    // Three sign-in pages, each for its own roles (config/permissions.php 'portals'):
+    //   /login       Warehouse and Finance (staff / cashiers)
+    //   /ownerlogin  Owner accounts only
+    //   /adminlogin  Admin accounts only
     $r->get('/login', [AuthController::class, 'showLogin'])->name('login');
     $r->post('/login', [AuthController::class, 'login'])->name('login.attempt');
+    $r->get('/ownerlogin', [AuthController::class, 'showOwnerLogin'])->name('owner.login');
+    $r->post('/ownerlogin', [AuthController::class, 'ownerLogin'])->name('owner.login.attempt');
+    $r->get('/adminlogin', [AuthController::class, 'showAdminLogin'])->name('admin.login');
+    $r->post('/adminlogin', [AuthController::class, 'adminLogin'])->name('admin.login.attempt');
     $r->get('/forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.forgot');
     $r->post('/forgot-password', [PasswordResetController::class, 'sendForgot'])->name('password.forgot.send');
 });
@@ -57,6 +68,16 @@ $router->group(['middleware' => ['auth']], function (Router $r): void {
     $r->post('/account/password', [AccountController::class, 'updatePassword'])->name('account.password.update');
     $r->get('/account/activity', [AccountController::class, 'activity'])->name('account.activity');
     $r->post('/account/sessions/revoke-others', [AccountController::class, 'revokeOtherSessions'])->name('account.sessions.revoke');
+});
+
+// --- One-role pages: signed in AND holding exactly that role ----------------
+// 'role:' is not widened by the Admin's "every permission" grant, so these stay
+// exclusive even when someone types the address by hand.
+$router->group(['middleware' => ['auth']], function (Router $r): void {
+    $r->get('/owner', [OwnerController::class, 'dashboard'])->name('owner.dashboard')->middleware('role:owner');
+    $r->get('/admin', [AdminController::class, 'dashboard'])->name('admin.dashboard')->middleware('role:admin');
+    // MAIN / KMB business switcher (Owner and Admin only; staff work in their home business)
+    $r->post('/business/switch', [BusinessController::class, 'switch'])->name('business.switch')->middleware('role:owner,admin');
 });
 
 // --- Module pages: signed in AND holding the named permission --------------

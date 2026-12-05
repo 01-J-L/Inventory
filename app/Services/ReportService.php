@@ -170,7 +170,7 @@ final class ReportService
             'user-activity' => $this->userActivity($f),
             default => throw new InvalidArgumentException("Unknown report: {$slug}"),
         };
-        return $r + [
+        $out = $r + [
             'slug' => $slug,
             'title' => self::REPORTS[$slug][0],
             'subtitle' => $this->periodLabel($f),
@@ -178,6 +178,11 @@ final class ReportService
             'notes' => [],
             'totals' => null,
         ];
+        // MAIN / KMB: every figure above comes from the active business only (the views filter it);
+        // say which one on screen, on paper and in exports.
+        $out['business'] = \App\Core\Business::code($this->db);
+        $out['subtitle'] .= ' · ' . $out['business'];
+        return $out;
     }
 
     private function periodLabel(array $f): string
@@ -539,7 +544,7 @@ final class ReportService
         $tq = $tc = $tr = 0;
         foreach ($rows as $r) {
             $qty = (int) $r['stock_qty'];
-            $cost = (int) round($qty * (float) $r['avg_cost'] * 100);
+            $cost = Money::lineCostCents($qty, Money::toUnits4((string) $r['avg_cost']));   // ROUND(qty × avg, 2), same as every other inventory total
             $retail = $r['selling_price'] !== null ? $qty * Money::toCents((string) $r['selling_price']) : null;
             $out[] = [
                 'sku' => $r['sku'], 'name' => $r['name'] . ($r['status'] !== 'active' ? ' (' . $r['status'] . ')' : ''), 'category' => $r['category'],
@@ -560,9 +565,24 @@ final class ReportService
                 ['retail_value', 'Value at selling price', 'money'], ['margin', 'Potential margin', 'pct']],
             'rows' => $out, 'totals' => $totals,
             'cards' => [['Units in stock', $tq, 'int'], ['Value at cost', $totals['cost_value'], 'money'], ['Value at selling price', $totals['retail_value'], 'money'], ['Potential margin', $totals['margin'], 'pct']],
-            'notes' => ['Current stock (this report ignores the dates). Value at cost uses the moving average cost.',
-                'Products without a selling price (drafts) have no value at selling price.'],
+            'notes' => array_values(array_filter(['Current stock (this report ignores the dates). Value at cost uses the moving average cost.',
+                'Products without a selling price (drafts) have no value at selling price.',
+                $this->hiddenInactiveStockNote($status)])),
         ];
+    }
+
+    /** Inactive products are hidden by default; say so when they still hold stock, so totals reconcile with the financial summary. */
+    private function hiddenInactiveStockNote(string $status): ?string
+    {
+        if (in_array($status, ['all', 'inactive'], true)) {
+            return null;
+        }
+        $r = $this->db->fetch("SELECT COALESCE(SUM(stock_qty), 0) AS units, COALESCE(SUM(ROUND(stock_qty * avg_cost, 2)), 0) AS value FROM products WHERE status = 'inactive' AND stock_qty > 0");
+        if ($r === null || (int) $r['units'] === 0) {
+            return null;
+        }
+        return 'Not shown: ' . number_format((int) $r['units']) . ' units in inactive products, worth ' . Money::fromCents(Money::toCents((string) $r['value']))
+            . ' at cost. Choose status "All" to include them; the financial summary always includes them.';
     }
 
     /** @return array<string, mixed> */
@@ -822,7 +842,8 @@ final class ReportService
                            - (SELECT COALESCE(SUM(sp.amount), 0) FROM supplier_payments sp WHERE sp.supplier_id = s.id AND sp.purchase_id IS NULL AND sp.status = 'posted') AS b
                   FROM suppliers s) x"
         ));
-        $inventory = (int) round((float) $this->db->fetchValue("SELECT COALESCE(SUM(stock_qty * avg_cost), 0) FROM products") * 100);
+        // Same rounding as the inventory valuation report and inventory summary: each product rounded to the centavo, then summed.
+        $inventory = Money::toCents((string) $this->db->fetchValue("SELECT COALESCE(SUM(ROUND(stock_qty * avg_cost, 2)), 0) FROM products"));
 
         $rows = [];
         $add = static function (string $section, string $item, ?int $cents, bool $strong = false) use (&$rows): void {

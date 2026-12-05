@@ -72,7 +72,7 @@ $cash = (int) ($db->fetchValue("SELECT id FROM financial_accounts WHERE is_activ
 echo "Distributor flow against {$base} (database {$dbName})\n";
 try {
     $own = new Browser($base);
-    $own->login("qad_owner_{$sfx}", $password);
+    $own->login("qad_owner_{$sfx}", $password, '/', 'owner');
     $fin = new Browser($base);
     $fin->login("qad_finance_{$sfx}", $password);
     $wh = new Browser($base);

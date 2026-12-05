@@ -28,14 +28,26 @@ final class SchemaTest extends TestCase
 {
     private Database $db;
 
+    /**
+     * Base tables. Since migration 0012 (MAIN / KMB) every business-owned
+     * table is stored as <name>_all, and a view with the old name shows the
+     * active business only (see VIEWS).
+     */
     private const TABLES = [
-        'audit_logs', 'distributors', 'expense_categories', 'expenses', 'financial_accounts',
-        'funds_transactions', 'import_batches', 'import_rows', 'inventory_movements', 'login_attempts',
-        'number_sequences', 'password_resets', 'payments', 'permissions', 'product_categories',
-        'products', 'purchase_items', 'purchases', 'role_permissions', 'roles', 'sales_order_items',
-        'sales_orders', 'schema_migrations', 'supplier_payments', 'suppliers', 'system_settings',
-        'user_sessions', 'users',
+        'audit_logs_all', 'business_settings', 'businesses', 'distributors_all', 'expense_categories_all', 'expenses_all',
+        'financial_accounts_all', 'funds_transactions_all', 'import_batches_all', 'import_rows_all', 'inventory_movements_all',
+        'login_attempts', 'number_sequences', 'password_resets', 'payments_all', 'permissions', 'product_categories_all',
+        'product_price_history_all', 'products_all', 'purchase_items_all', 'purchases_all', 'role_permissions', 'roles',
+        'sales_order_items_all', 'sales_orders_all', 'schema_migrations', 'supplier_payments_all', 'suppliers_all',
+        'system_settings', 'user_sessions', 'users',
     ];
+
+    private const VIEWS = [
+        'audit_logs', 'distributors', 'expense_categories', 'expenses', 'financial_accounts', 'funds_transactions',
+        'import_batches', 'import_rows', 'inventory_movements', 'payments', 'product_categories', 'product_price_history',
+        'products', 'purchase_items', 'purchases', 'sales_order_items', 'sales_orders', 'supplier_payments', 'suppliers',
+    ];
+
 
     public function setUp(): void
     {
@@ -148,6 +160,11 @@ final class SchemaTest extends TestCase
         $names = array_column($rows, 'TABLE_NAME');
         sort($names, SORT_STRING);
         $this->assertSame(self::TABLES, $names);
+        $views = array_column($this->db->fetchAll(
+            "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'VIEW' ORDER BY TABLE_NAME"
+        ), 'TABLE_NAME');
+        sort($views, SORT_STRING);
+        $this->assertSame(self::VIEWS, $views, 'one business view per business-owned table');
         foreach ($rows as $r) {
             $this->assertSame('InnoDB', $r['ENGINE'], $r['TABLE_NAME']);
             $this->assertSame('utf8mb4_unicode_ci', $r['TABLE_COLLATION'], $r['TABLE_NAME']);
@@ -158,6 +175,7 @@ final class SchemaTest extends TestCase
     {
         $columns = $this->db->fetchAll(
             "SELECT c.TABLE_NAME, c.COLUMN_NAME FROM information_schema.COLUMNS c
+               JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE'
               WHERE c.TABLE_SCHEMA = DATABASE()
                 AND (c.COLUMN_NAME LIKE '%\\_id' OR c.COLUMN_NAME IN ('created_by','updated_by','voided_by','reversed_by','issued_by','reverses_id','completed_by'))
                 AND c.COLUMN_NAME NOT IN ('source_id','entity_id')"
@@ -175,7 +193,9 @@ final class SchemaTest extends TestCase
             }
         }
         $this->assertSame([], $missing, 'reference columns without a foreign key');
-        $this->assertSame(48, count($fks), 'foreign key count');
+        // 48 (0001-0010) + 2 product_price_history (0011) + 23 business links (0012: businesses on 18 tables,
+        // users and audit_logs, and business_settings -> businesses, system_settings, users)
+        $this->assertSame(73, count($fks), 'foreign key count');
     }
 
     public function testForeignKeysRestrictDeletesExceptTheRoleMapping(): void
@@ -193,7 +213,7 @@ final class SchemaTest extends TestCase
         $m = new MigrationService($this->db);
         $this->assertSame([], $m->pending());
         $this->assertSame([], $m->migrate());
-        $this->assertSame(10, (int) $this->db->fetchValue('SELECT COUNT(*) FROM schema_migrations'));
+        $this->assertSame(12, (int) $this->db->fetchValue('SELECT COUNT(*) FROM schema_migrations'));
         $this->db->pdo()->beginTransaction();
     }
 

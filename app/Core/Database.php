@@ -52,10 +52,20 @@ final class Database
         self::$instance = $db;
     }
 
+    /** The business this connection's @ngc_business_id currently holds (false = not set yet). */
+    private int|null|false $appliedBusiness = false;
+
     public function pdo(): PDO
     {
         if ($this->pdo === null) {
             $this->pdo = $this->connect();
+        }
+        // MAIN / KMB separation (migration 0012): the business views read
+        // @ngc_business_id. Keep it equal to the request's active business.
+        $business = Business::id();
+        if ($business !== $this->appliedBusiness) {
+            $this->pdo->exec($business === null ? 'SET @ngc_business_id = NULL' : 'SET @ngc_business_id = ' . (int) $business);
+            $this->appliedBusiness = $business;
         }
         return $this->pdo;
     }

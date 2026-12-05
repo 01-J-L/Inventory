@@ -50,7 +50,9 @@ final class SqlFileTest extends TestCase
         foreach (glob(base_path('database/migrations/*.sql')) as $file) {
             $count += count(SqlFile::statementsFromFile($file));
         }
-        // 27 tables + 1 ALTER + 36 triggers = 64 statements (schema_migrations is created by the migrator).
-        $this->assertSame(64, $count);
+        // 0001-0010: 27 tables + 1 ALTER + 36 triggers = 64 statements (schema_migrations is created by the migrator).
+        // 0011: 4 ALTER + 2 DROP TRIGGER + 2 UPDATE (one-time back-fill) + 8 triggers + 1 table + 1 INSERT = 18.
+        // 0012 (MAIN / KMB): 104 statements, generated from one list of tables (see the file header).
+        $this->assertSame(186, $count);
     }
 }

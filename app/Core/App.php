@@ -59,6 +59,7 @@ final class App
             $router->aliasMiddleware('auth', \App\Middleware\AuthMiddleware::class);
             $router->aliasMiddleware('guest', \App\Middleware\GuestMiddleware::class);
             $router->aliasMiddleware('permission', \App\Middleware\PermissionMiddleware::class);
+            $router->aliasMiddleware('role', \App\Middleware\RoleMiddleware::class);
             $router->globalMiddleware('csrf');
 
             $routesFile = base_path('routes/web.php');

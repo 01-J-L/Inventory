@@ -35,6 +35,7 @@ INSERT INTO system_settings (setting_key, setting_value, value_type, setting_gro
 ('sales.payment_methods',        '["cash","gcash","bank_transfer","cheque"]', 'json', 'sales', 'Accepted payment methods (Q3)'),
 ('sales.max_line_discount_pct',  '100',              'decimal', 'sales',     'Highest line discount as % of the line (Q10: no cap)'),
 ('sales.void_requires_reason',   '1',                'bool',    'sales',     'A reason must be typed to void a sale (Q11)'),
+('finance.allow_negative_balance', '1',             'bool',    'sales',     'Money accounts may go below zero when paying out (expenses, supplier payments, transfers)'),
 
 ('security.login_max_attempts',  '5',                'int',     'security',  'Failed logins before a temporary lock'),
 ('security.lockout_minutes',     '15',               'int',     'security',  'Minutes an account stays locked'),

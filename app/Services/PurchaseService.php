@@ -255,7 +255,7 @@ final class PurchaseService
                 if (str_contains($msg, 'uq_purchases_idempotency') && ($existing = $this->byKey($key)) !== null) {
                     return ['id' => $existing, 'duplicate' => true];   // the other submission won the race
                 }
-                if (str_contains($msg, 'uq_purchases_po_number') && $attempt < 5) {
+                if ((str_contains($msg, 'uq_purchases_business_po_number') || str_contains($msg, 'uq_purchases_po_number')) && $attempt < 5) {
                     continue;   // two purchases took the same number at once: take the next
                 }
                 throw $e;
@@ -286,7 +286,9 @@ final class PurchaseService
         sort($ids);
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $products = array_column($db->fetchAll(
-            "SELECT id, sku, name, status, stock_qty, avg_cost FROM products WHERE id IN ({$marks}) ORDER BY id FOR UPDATE", $ids
+            "SELECT p.id, p.sku, p.barcode, p.name, p.unit, p.status, p.stock_qty, p.avg_cost, c.name AS category_name
+               FROM products p LEFT JOIN product_categories c ON c.id = p.category_id
+              WHERE p.id IN ({$marks}) ORDER BY p.id FOR UPDATE", $ids
         ), null, 'id');
         foreach ($ids as $pid) {
             if (!isset($products[$pid]) || $products[$pid]['status'] === 'inactive') {
@@ -319,6 +321,12 @@ final class PurchaseService
             $itemId = $db->insert('purchase_items', [
                 'purchase_id' => $purchaseId,
                 'product_id' => $line['product_id'],
+                // Product as it was when received (renaming it later never rewrites this document).
+                'product_sku' => (string) $p['sku'],
+                'product_barcode' => $p['barcode'],
+                'product_name' => (string) $p['name'],
+                'product_category' => $p['category_name'],
+                'product_unit' => $p['unit'],
                 'qty' => $line['qty'],
                 'unit_cost' => Money::fromCents($line['unit_cost']),
                 'discount' => Money::fromCents($line['discount']),
@@ -337,7 +345,7 @@ final class PurchaseService
                 'created_by' => $actorId,
                 'created_at' => $nowUtc,
             ]);
-            $newAvg = InventoryService::weightedAverage((int) $p['stock_qty'], (float) $p['avg_cost'], $line['qty'], $cost);
+            $newAvg = InventoryService::weightedAverage((int) $p['stock_qty'], (string) $p['avg_cost'], $line['qty'], $cost);
             $db->execute('UPDATE products SET avg_cost = ? WHERE id = ?', [number_format($newAvg, 4, '.', ''), $line['product_id']]);
             $summary[] = ['product' => $p['sku'] . ' ' . $p['name'], 'qty' => $line['qty'], 'unit_cost' => Money::fromCents($line['unit_cost']),
                 'stock_after' => (int) $p['stock_qty'] + $line['qty'], 'avg_cost' => round($newAvg, 4)];
@@ -367,7 +375,13 @@ final class PurchaseService
         if ($qty <= 0 || $subtotalCents <= 0) {
             return 0.0;
         }
-        return round($lineTotalCents * ($totalCents / $subtotalCents) / $qty / 100, 4);
+        // line x (total / subtotal) / qty, in 1/10,000 pesos: cents x 100 = units4. Exact integers.
+        $num = $lineTotalCents * $totalCents * 100;
+        if (!is_int($num)) {
+            // Beyond 64-bit integers (purchases of many millions): float, still to 4 decimals.
+            return round($lineTotalCents * ($totalCents / $subtotalCents) / $qty / 100, 4);
+        }
+        return Money::divRound($num, $subtotalCents * $qty) / 10000;
     }
 
     /** PO-YYYYMMDD-0001, numbered per Manila day of entry. */
@@ -375,7 +389,7 @@ final class PurchaseService
     {
         $setting = preg_replace('/[^A-Z0-9]/', '', strtoupper((string) SettingsService::get('sales.purchase_prefix', 'PO'))) ?: 'PO';
         $prefix = $setting . '-' . str_replace('-', '', $this->today()) . '-';
-        $last = $db->fetchValue('SELECT po_number FROM purchases WHERE po_number LIKE ? ORDER BY po_number DESC LIMIT 1 FOR UPDATE', [$prefix . '%']);
+        $last = $db->fetchValue('SELECT po_number FROM purchases WHERE po_number LIKE ? ORDER BY CHAR_LENGTH(po_number) DESC, po_number DESC LIMIT 1 FOR UPDATE', [$prefix . '%']);
         $n = $last ? (int) substr((string) $last, strlen($prefix)) + 1 : 1;
         return $prefix . str_pad((string) $n, 4, '0', STR_PAD_LEFT);
     }
@@ -401,7 +415,7 @@ final class PurchaseService
                 throw new DomainException('This purchase has supplier payments recorded. Finance must reverse those payments before the purchase can be reversed.');
             }
             $lines = $db->fetchAll(
-                "SELECT i.id, i.product_id, i.qty, p.sku, p.name, p.stock_qty, p.avg_cost,
+                "SELECT i.id, i.product_id, i.qty, i.product_sku AS sku, i.product_name AS name, p.stock_qty, p.avg_cost,
                         (SELECT m.unit_cost FROM inventory_movements m WHERE m.source_type = 'purchase_items' AND m.source_id = i.id AND m.movement_type = 'purchase' LIMIT 1) AS moved_cost
                    FROM purchase_items i JOIN products p ON p.id = i.product_id
                   WHERE i.purchase_id = ? ORDER BY p.id FOR UPDATE",
@@ -430,7 +444,7 @@ final class PurchaseService
                     'created_by' => $actorId,
                     'created_at' => $nowUtc,
                 ]);
-                $avg = self::averageAfterRemoval((int) $l['stock_qty'], (float) $l['avg_cost'], (int) $l['qty'], $cost);
+                $avg = self::averageAfterRemoval((int) $l['stock_qty'], (string) $l['avg_cost'], (int) $l['qty'], (string) ($l['moved_cost'] ?? '0'));
                 $db->execute('UPDATE products SET avg_cost = ? WHERE id = ?', [number_format($avg, 4, '.', ''), (int) $l['product_id']]);
             }
             $db->execute(
@@ -445,13 +459,14 @@ final class PurchaseService
     }
 
     /** Average cost after taking units out at the cost they came in at. */
-    public static function averageAfterRemoval(int $stock, float $avg, int $qty, float $unitCost): float
+    public static function averageAfterRemoval(int $stock, float|string $avg, int $qty, float|string $unitCost): float
     {
+        $avg4 = Money::toUnits4($avg);
         $remaining = $stock - $qty;
         if ($remaining <= 0) {
-            return $avg;   // nothing left: keep the last known average
+            return $avg4 / 10000;   // nothing left: keep the last known average
         }
-        return max(0.0, round(($stock * $avg - $qty * $unitCost) / $remaining, 4));
+        return max(0, Money::divRound($stock * $avg4 - $qty * Money::toUnits4($unitCost), $remaining)) / 10000;
     }
 
     // =================================================================
@@ -509,6 +524,7 @@ final class PurchaseService
             if ($amount > $balance) {
                 throw new ValidationException(['amount' => ['That is more than the ' . peso(Money::fromCents($balance)) . ' still owed on this purchase.']], $input);
             }
+            FinanceService::assertCanPayOut($db, (int) $d['financial_account_id'], $amount);
             $nowUtc = $this->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
             $ref = trim((string) ($d['reference_no'] ?? '')) ?: null;
             $paymentId = $db->insert('supplier_payments', [
@@ -686,7 +702,7 @@ final class PurchaseService
     public function items(int $purchaseId): array
     {
         return $this->db->fetchAll(
-            "SELECT i.*, p.sku, p.name AS product_name, p.unit,
+            "SELECT i.*, i.product_sku AS sku, i.product_unit AS unit, p.name AS current_product_name,
                     (SELECT m.unit_cost FROM inventory_movements m WHERE m.source_type = 'purchase_items' AND m.source_id = i.id AND m.movement_type = 'purchase' LIMIT 1) AS effective_cost
                FROM purchase_items i JOIN products p ON p.id = i.product_id
               WHERE i.purchase_id = ? ORDER BY i.id",

@@ -350,7 +350,9 @@ if (!function_exists('navigation')) {
                 if (!route_exists($item['route'])) {
                     continue;
                 }
-                $allowed = $item['permissions'] === '*' ? isLoggedIn() : hasAnyPermission(...$item['permissions']);
+                $allowed = isset($item['roles'])
+                    ? hasRole(...$item['roles'])   // one-role pages (the route's 'role:' middleware is the real guard)
+                    : ($item['permissions'] === '*' ? isLoggedIn() : hasAnyPermission(...$item['permissions']));
                 if (!$allowed) {
                     continue;
                 }

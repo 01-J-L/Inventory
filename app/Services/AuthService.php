@@ -37,6 +37,7 @@ final class AuthService
     public const LOCKED = 'locked';
     public const INACTIVE = 'inactive';
     public const THROTTLED = 'throttled';
+    public const WRONG_PORTAL = 'wrong_portal';
 
     private const SESSION_KEY = 'auth';
 
@@ -50,6 +51,12 @@ final class AuthService
     public function __construct(private Database $db, ?callable $clock = null)
     {
         $this->clock = $clock ?? static fn (): int => time();
+    }
+
+    /** The connection this service signs users in against (the business switcher reads businesses from it). */
+    public function database(): Database
+    {
+        return $this->db;
     }
 
     private function now(): int
@@ -77,6 +84,40 @@ final class AuthService
         return max($this->maxAttempts(), SettingsService::int('security.ip_max_failures', 20));
     }
 
+    // ------------------------------------------------------------------
+    // Sign-in portals (/login, /ownerlogin, /adminlogin)
+    // ------------------------------------------------------------------
+
+    /** @return array<string, array{label: string, route: string, home: string, roles: list<string>}> */
+    public static function portals(): array
+    {
+        return (array) Config::get('permissions.portals', []);
+    }
+
+    /** Role codes allowed to sign in through a portal (empty for an unknown portal). @return list<string> */
+    public static function portalRoles(string $portal): array
+    {
+        return array_values((array) (self::portals()[$portal]['roles'] ?? []));
+    }
+
+    /** The portal a role signs in through: staff, owner or admin. */
+    public static function portalForRole(string $roleCode): ?string
+    {
+        foreach (self::portals() as $code => $p) {
+            if (in_array($roleCode, (array) $p['roles'], true)) {
+                return $code;
+            }
+        }
+        return null;
+    }
+
+    /** The portal this browser signed in through, or null. */
+    public static function currentPortal(): ?string
+    {
+        $auth = Session::get(self::SESSION_KEY);
+        return is_array($auth) && is_string($auth['portal'] ?? null) ? $auth['portal'] : null;
+    }
+
     public static function normalizeIdentifier(string $identifier): string
     {
         return mb_substr(mb_strtolower(trim($identifier)), 0, 190);
@@ -92,8 +133,12 @@ final class AuthService
      *
      * @return array{status: string, user: array<string, mixed>|null, retry_minutes: int}
      */
-    public function attempt(string $identifier, string $password, string $ip, string $userAgent = ''): array
+    public function attempt(string $identifier, string $password, string $ip, string $userAgent = '', ?string $portal = null): array
     {
+        // $portal: 'staff', 'owner' or 'admin' restricts which roles may sign in here (null = any role: CLI and tests).
+        if ($portal !== null && self::portalRoles($portal) === []) {
+            throw new \InvalidArgumentException("Unknown sign-in portal: {$portal}");
+        }
         $id = self::normalizeIdentifier($identifier);
         $now = $this->now();
         $windowStart = $this->ts($now - $this->lockoutMinutes() * 60);
@@ -141,7 +186,7 @@ final class AuthService
         // guesses for one account wait for each other, so no more than
         // security.login_max_attempts passwords are ever checked before the
         // lock, and no failure is lost to a simultaneous update.
-        return $this->db->transaction(function () use ($userId, $id, $ip, $userAgent, $password, $now, $result): array {
+        return $this->db->transaction(function () use ($userId, $id, $ip, $userAgent, $password, $now, $result, $portal): array {
             $user = $this->db->fetch('SELECT * FROM users WHERE id = ? FOR UPDATE', [$userId]);
 
             // 3. Account currently locked: do not even check the password
@@ -175,7 +220,18 @@ final class AuthService
                 return $result(self::INACTIVE);
             }
 
-            // 6. Success
+            // 6. Right password, wrong sign-in page: the role is checked on the server,
+            //    so an Admin cannot sign in at /ownerlogin (or the reverse) and staff
+            //    cannot use either. Not a guess, so the failure counter is left alone.
+            if ($portal !== null) {
+                $roleCode = (string) $this->db->fetchValue('SELECT code FROM roles WHERE id = ?', [(int) $user['role_id']]);
+                if (!in_array($roleCode, self::portalRoles($portal), true)) {
+                    $this->recordAttempt($userId, $id, $ip, $userAgent, false, 'wrong_portal');
+                    return $result(self::WRONG_PORTAL, ['portal' => self::portalForRole($roleCode)]);
+                }
+            }
+
+            // 7. Success
             $updates = ['failed_login_count' => 0, 'locked_until' => null, 'last_login_at' => $this->ts($now), 'last_login_ip' => $ip];
             if (password_needs_rehash((string) $user['password_hash'], PASSWORD_DEFAULT)) {
                 $updates['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
@@ -230,7 +286,7 @@ final class AuthService
     // ------------------------------------------------------------------
 
     /** Starts an authenticated session for a user returned by attempt(). */
-    public function login(array $user, string $ip, string $userAgent = ''): void
+    public function login(array $user, string $ip, string $userAgent = '', ?string $portal = null): void
     {
         Session::regenerate();        // defeat session fixation
         Csrf::rotate();               // a token seen before sign-in is useless after it
@@ -250,7 +306,9 @@ final class AuthService
             'session_row_id' => $rowId,
             'login_at' => $now,
             'last_activity' => $now,
+            'portal' => $portal,
         ]);
+        AuditService::forgetActors();
     }
 
     /**
@@ -286,6 +344,9 @@ final class AuthService
             $row === null, $row['revoked_at'] !== null => 'revoked',
             !hash_equals((string) $row['session_id_hash'], hash('sha256', Session::id())) => 'revoked',
             (int) $row['is_active'] !== 1 => 'inactive',
+            // Signed in through a portal the account's role no longer belongs to
+            // (an Admin changed the role meanwhile): the sign-in ends.
+            is_string($auth['portal'] ?? null) && !in_array((string) $row['role_code'], self::portalRoles($auth['portal']), true) => 'role_changed',
             ($now - (int) ($auth['last_activity'] ?? 0)) > $idle => 'expired',
             ($now - (int) ($auth['login_at'] ?? 0)) > $absolute => 'expired',
             default => null,
@@ -310,7 +371,7 @@ final class AuthService
         return $row;
     }
 
-    /** Why the last resolveSessionUser() call returned null: revoked | inactive | expired | null. */
+    /** Why the last resolveSessionUser() call returned null: revoked | inactive | expired | role_changed | null. */
     public function lastFailure(): ?string
     {
         return $this->lastFailure;

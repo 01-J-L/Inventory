@@ -72,7 +72,45 @@ final class MigrationService
     {
         $log ??= static fn (string $m) => null;
         $done = [];
+        // Migrations work on every business at once (migration 0012 tags rows
+        // explicitly), then the request's business is restored.
+        $previous = \App\Core\Business::id();
+        \App\Core\Business::unscoped();
+        try {
+            $done = $this->applyPending($log);
+            if ($this->hasBusinessViews()) {
+                $this->refreshBusinessViews();
+            }
+        } finally {
+            $previous === null ? \App\Core\Business::unscoped() : \App\Core\Business::use($previous);
+        }
+        return $done;
+    }
 
+    /** True once migration 0012 created the business function and views. */
+    public function hasBusinessViews(): bool
+    {
+        return (int) $this->db->fetchValue(
+            "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_NAME = 'ngc_business'"
+        ) > 0;
+    }
+
+    /**
+     * Recreates the business views. A view's column list is fixed when it is
+     * created, so after any ALTER of a <table>_all the view must be rebuilt;
+     * migrate() does this every time.
+     */
+    public function refreshBusinessViews(): void
+    {
+        foreach (\App\Core\Business::viewStatements() as $sql) {
+            $this->db->pdo()->exec($sql);
+        }
+    }
+
+    /** @param callable(string): void $log @return list<string> */
+    private function applyPending(callable $log): array
+    {
+        $done = [];
         foreach ($this->pending() as $name) {
             $statements = SqlFile::statementsFromFile($this->migrationsDir . '/' . $name . '.sql');
             $log("Applying {$name} (" . count($statements) . ' statements)');
@@ -113,8 +151,15 @@ final class MigrationService
         $tables = array_column($this->db->fetchAll(
             "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'"
         ), 'TABLE_NAME');
+        $views = array_column($this->db->fetchAll(
+            "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'VIEW'"
+        ), 'TABLE_NAME');
 
         $pdo = $this->db->pdo();
+        foreach ($views as $view) {
+            $pdo->exec('DROP VIEW IF EXISTS ' . Database::identifier($view));
+        }
+        $pdo->exec('DROP FUNCTION IF EXISTS ngc_business');
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         try {
             foreach ($tables as $table) {

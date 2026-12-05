@@ -63,9 +63,10 @@ $detailUnit = $selectedProduct === null || trim((string) ($selectedProduct['unit
                         'opening' => 'Opening stock (first count, only once per product)',
                         'adjustment_in' => 'Stock Increase — add found, returned or recounted units',
                         'adjustment_out' => 'Stock Decrease — remove damaged, expired, lost or recounted units',
+                        'count' => 'Physical count — set stock to the quantity counted (records the variance)',
                     ]]) ?>
                     <div class="grid gap-x-4 sm:grid-cols-2">
-                        <div><?= View::component('form_field', ['name' => 'qty', 'label' => 'Quantity', 'type' => 'number', 'required' => true, 'help' => 'Always a positive number of units.', 'attrs' => ['min' => 1, 'step' => 1]]) ?></div>
+                        <div><?= View::component('form_field', ['name' => 'qty', 'label' => 'Quantity', 'type' => 'number', 'required' => true, 'help' => 'Always a positive number of units. For a physical count, enter the quantity counted (0 allowed).', 'attrs' => ['min' => 0, 'step' => 1]]) ?></div>
                         <div id="unit-cost-row"><?= View::component('form_field', ['name' => 'unit_cost', 'label' => 'Unit cost (' . currency_symbol() . ')', 'type' => 'number', 'help' => 'Optional. Blank uses the current average cost.', 'attrs' => ['min' => 0, 'step' => '0.01']]) ?></div>
                     </div>
                     <div class="mb-4 rounded-xl border border-slate-200 p-3">

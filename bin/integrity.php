@@ -21,6 +21,8 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 App\Core\App::boot();
 
 try {
+    // Every business at once (MAIN and KMB); the checks only read.
+    App\Core\Business::unscoped();
     $checks = (new App\Services\IntegrityService(App\Core\Database::instance()))->run();
 } catch (Throwable $e) {
     fwrite(STDERR, 'ERROR: ' . App\Core\Database::safeMessage($e) . PHP_EOL);

@@ -54,9 +54,26 @@
             el.addEventListener('click', function () { setSidebar(false); });
         });
         if (sidebar) {
+            // Keep the sidebar where the user left it across clicks and reloads.
+            var sidebarScrollKey = 'ngc.sidebar.scrollTop';
+            var saveSidebarScroll = function () {
+                try { sessionStorage.setItem(sidebarScrollKey, String(sidebar.scrollTop)); } catch (e) {}
+            };
+            var restoreSidebarScroll = function () {
+                try {
+                    var saved = sessionStorage.getItem(sidebarScrollKey);
+                    if (saved !== null) { sidebar.scrollTop = parseInt(saved, 10) || 0; }
+                } catch (e) {}
+            };
+            restoreSidebarScroll();
+            sidebar.addEventListener('scroll', saveSidebarScroll, { passive: true });
             sidebar.querySelectorAll('a').forEach(function (a) {
-                a.addEventListener('click', function () { if (window.innerWidth < 1024) { setSidebar(false); } });
+                a.addEventListener('click', function () {
+                    saveSidebarScroll();
+                    if (window.innerWidth < 1024) { setSidebar(false); }
+                });
             });
+            window.addEventListener('pageshow', restoreSidebarScroll);
         }
 
         // ---------- User menu ----------
@@ -193,10 +210,11 @@
             var syncAdjustment = function () {
                 var opt = adjProduct && adjProduct.selectedIndex >= 0 ? adjProduct.options[adjProduct.selectedIndex] : null;
                 var decrease = adjType.value === 'adjustment_out';
+                var counting = adjType.value === 'count';
                 var stock = opt && /^\d+$/.test(opt.dataset.stock || '') ? parseInt(opt.dataset.stock, 10) : null;
                 var qty = adjQty && /^\d+$/.test(adjQty.value.trim()) ? parseInt(adjQty.value.trim(), 10) : null;
                 var unit = opt && opt.dataset.unit ? opt.dataset.unit : '';
-                costRow.hidden = decrease;
+                costRow.hidden = decrease || counting;
                 if (adjName) { adjName.textContent = opt && opt.dataset.name ? opt.dataset.name : 'No product selected'; }
                 if (adjSku) { adjSku.textContent = opt && opt.dataset.sku ? opt.dataset.sku : '\u2014'; }
                 if (adjStock) { adjStock.textContent = stock === null ? '\u2014' : adjNumber.format(stock); }
@@ -212,6 +230,15 @@
                 if (qty === null) {
                     adjProjected.textContent = adjNumber.format(stock);
                     adjFormula.textContent = 'Enter a quantity.';
+                    adjWarning.hidden = true;
+                    return;
+                }
+                if (counting) {
+                    var variance = stock - qty;
+                    adjProjected.textContent = adjNumber.format(qty);
+                    adjFormula.textContent = 'Expected ' + adjNumber.format(stock) + ', counted ' + adjNumber.format(qty)
+                        + ': variance ' + (variance > 0 ? '+' : '') + adjNumber.format(variance)
+                        + (variance > 0 ? ' (missing)' : variance < 0 ? ' (extra)' : ' (matches; nothing to record)');
                     adjWarning.hidden = true;
                     return;
                 }

@@ -58,7 +58,7 @@ $units = array_sum(array_map(static fn ($i) => (int) $i['qty'], $items));
                     <tr>
                         <td data-label="#"><div class="cell"><?= $n + 1 ?></div></td>
                         <td data-label="Product"><div class="cell"><a class="font-semibold text-brand-700 hover:underline" href="<?= e(route('products.show', ['id' => $i['product_id']])) ?>"><?= e($i['product_name']) ?></a>
-                            <div class="mt-0.5 text-xs text-slate-500"><?= e($i['sku']) ?></div></div></td>
+                            <div class="mt-0.5 text-xs text-slate-500"><?= e($i['sku']) ?><?php if (isset($i['current_product_name']) && $i['current_product_name'] !== $i['product_name']): ?> · now named <?= e($i['current_product_name']) ?><?php endif; ?></div></div></td>
                         <td data-label="Qty" class="whitespace-nowrap text-right"><div class="cell"><?= e(number_format((int) $i['qty'])) ?> <span class="text-xs text-slate-500"><?= e($i['unit'] ?? '') ?></span></div></td>
                         <td data-label="Unit cost" class="whitespace-nowrap text-right"><div class="cell"><?= e(peso($i['unit_cost'])) ?></div></td>
                         <td data-label="Discount" class="whitespace-nowrap text-right"><div class="cell"><?= (float) $i['discount'] > 0 ? e(peso($i['discount'])) : '—' ?></div></td>

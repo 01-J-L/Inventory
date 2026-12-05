@@ -20,6 +20,11 @@ $currentPath = \App\Core\App::request()?->path() ?? '/';
 $nav = $user !== null ? navigation($currentPath) : [];
 $logo = logo_url();
 $initial = $user !== null ? mb_strtoupper(mb_substr((string) $user['full_name'], 0, 1)) : '';
+// MAIN / KMB: Owner and Admin get the switcher; staff see which business they work in.
+$businessDb = \App\Core\Auth::service()->database();
+$businesses = $user !== null ? \App\Core\Business::all($businessDb) : [];
+$activeBusiness = \App\Core\Business::info(\App\Core\Business::id(), $businessDb);
+$canSwitch = \App\Core\Business::canSwitch($user);
 ?>
 <!doctype html>
 <html lang="en" class="h-full">
@@ -31,6 +36,7 @@ $initial = $user !== null ? mb_strtoupper(mb_substr((string) $user['full_name'],
     <title><?= e(($title ?? '') !== '' ? $title . ' · ' . $appName : $appName) ?></title>
     <link rel="icon" href="<?= e($logo) ?>">
     <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
+    <link rel="stylesheet" href="<?= e(asset('css/extra.css')) ?>">
 </head>
 <body class="min-h-full bg-slate-50">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -41,10 +47,39 @@ $initial = $user !== null ? mb_strtoupper(mb_substr((string) $user['full_name'],
         <button type="button" class="btn-icon lg:hidden" data-sidebar-toggle aria-controls="sidebar"
                 aria-expanded="false" aria-label="Open menu"><?= icon('menu') ?></button>
         <?php endif; ?>
-        <a class="app-brand mr-auto min-w-0" href="<?= e(url('/')) ?>">
+        <a class="app-brand min-w-0" href="<?= e(url('/')) ?>">
             <span class="app-brand-mark"><img src="<?= e($logo) ?>" alt=""></span>
             <span class="truncate"><?= e($appName) ?></span>
         </a>
+        <?php if ($user !== null && $businesses !== []): ?>
+            <?php if ($canSwitch): ?>
+            <div class="relative ml-1 shrink-0" data-dropdown>
+                <button type="button" class="business-switch" data-dropdown-toggle aria-expanded="false" aria-haspopup="true"
+                        aria-label="Active business: <?= e($activeBusiness['code'] ?? 'MAIN') ?>. Change business">
+                    <span class="business-dot" aria-hidden="true"></span>
+                    <span><?= e($activeBusiness['code'] ?? 'MAIN') ?></span>
+                    <span class="text-slate-400"><?= icon('chevron-down') ?></span>
+                </button>
+                <div class="dropdown-menu business-menu" data-dropdown-menu hidden>
+                    <div class="px-3 pb-1 pt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Business</div>
+                    <?php foreach ($businesses as $b): if ($b['is_active'] !== 1) { continue; } $isActive = $b['id'] === ($activeBusiness['id'] ?? 0); ?>
+                    <form method="post" action="<?= e(route('business.switch')) ?>" class="m-0">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="business_id" value="<?= e((string) $b['id']) ?>">
+                        <button type="submit" class="dropdown-item<?= $isActive ? ' font-semibold text-brand-700' : '' ?>" <?= $isActive ? 'aria-current="true"' : '' ?>>
+                            <?= $isActive ? icon('check') : '<span class="inline-block w-4"></span>' ?>
+                            <span><?= e($b['code']) ?></span>
+                            <span class="ml-auto truncate text-xs text-slate-500"><?= e($b['name']) ?></span>
+                        </button>
+                    </form>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php else: ?>
+            <span class="business-badge ml-1 shrink-0" title="You work in <?= e($activeBusiness['name'] ?? 'MAIN') ?>"><?= e($activeBusiness['code'] ?? 'MAIN') ?></span>
+            <?php endif; ?>
+        <?php endif; ?>
+        <span class="mr-auto"></span>
         <?php if ($user !== null): ?>
         <div class="relative" data-dropdown>
             <button type="button" class="flex cursor-pointer items-center gap-2 rounded-xl px-1.5 py-1.5 text-left transition-colors hover:bg-slate-100"

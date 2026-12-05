@@ -92,11 +92,25 @@ final class Browser
         file_put_contents($this->jar, implode('', $lines));
     }
 
-    /** Signs in; returns the response to the POST. */
-    public function login(string $identifier, string $password, string $next = '/'): array
+    /**
+     * Signs in; returns the response to the POST. Each role has its own page:
+     * $portal 'staff' (/login: Warehouse, Finance), 'owner' (/ownerlogin), 'admin' (/adminlogin).
+     */
+    public function login(string $identifier, string $password, string $next = '/', string $portal = 'staff'): array
     {
-        $page = $this->get('/login' . ($next !== '/' ? '?next=' . rawurlencode($next) : ''));
-        return $this->post('/login', ['_token' => self::token($page), 'identifier' => $identifier, 'password' => $password, 'next' => $next]);
+        $path = ['staff' => '/login', 'owner' => '/ownerlogin', 'admin' => '/adminlogin'][$portal] ?? '/login';
+        $page = $this->get($path . ($next !== '/' ? '?next=' . rawurlencode($next) : ''));
+        return $this->post($path, ['_token' => self::token($page), 'identifier' => $identifier, 'password' => $password, 'next' => $next]);
+    }
+
+    /** The sign-in page for a role code. */
+    public static function portalFor(string $role): string
+    {
+        return match ($role) {
+            'owner' => 'owner',
+            'admin' => 'admin',
+            default => 'staff',
+        };
     }
 
     /** Multipart POST with files: $files = ['field' => [path, upload name, mime]]. */

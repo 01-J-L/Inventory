@@ -100,8 +100,12 @@ final class AccountService
      *
      * @return array{id: int, password: string}
      */
-    public function create(string $username, string $roleCode, string $fullName, string $email, ?int $actorId = null): array
+    public function create(string $username, string $roleCode, string $fullName, string $email, ?int $actorId = null, ?int $businessId = null): array
     {
+        $businessId ??= \App\Core\Business::id() ?? \App\Core\Business::MAIN;
+        if (!$this->db->fetchValue('SELECT 1 FROM businesses WHERE id = ? AND is_active = 1', [$businessId])) {
+            throw new DomainException('Choose the business this user works in.');
+        }
         $v = \App\Core\Validator::make(
             ['username' => $username, 'full_name' => $fullName, 'email' => $email, 'role' => $roleCode],
             [
@@ -121,9 +125,10 @@ final class AccountService
         }
 
         $password = AdminSetupService::generatePassword(16);
-        $id = $this->db->transaction(function (Database $db) use ($username, $roleCode, $fullName, $email, $password, $actorId): int {
+        $id = $this->db->transaction(function (Database $db) use ($username, $roleCode, $fullName, $email, $password, $actorId, $businessId): int {
             $id = $db->insert('users', [
                 'role_id' => (int) $db->fetchValue('SELECT id FROM roles WHERE code = ?', [$roleCode]),
+                'business_id' => $businessId,
                 'username' => $username,
                 'email' => strtolower($email),
                 'full_name' => trim($fullName),
@@ -132,7 +137,7 @@ final class AccountService
                 'created_by' => $actorId,
             ]);
             AuditService::log('user.created', 'users', $id, null,
-                ['username' => $username, 'role' => $roleCode, 'email' => strtolower($email)], $db, $actorId ?? 0);
+                ['username' => $username, 'role' => $roleCode, 'email' => strtolower($email), 'business_id' => $businessId], $db, $actorId ?? 0);
             return $id;
         });
         return ['id' => $id, 'password' => $password];
@@ -223,8 +228,10 @@ final class AccountService
         return $this->db->fetch(
             'SELECT u.id, u.username, u.full_name, u.email, u.is_active, u.must_change_password, u.locked_until,
                     u.failed_login_count, u.last_login_at, u.last_login_ip, u.password_changed_at, u.deactivated_at,
-                    u.created_at, u.updated_at, r.code AS role, r.name AS role_name, c.full_name AS created_by_name
+                    u.created_at, u.updated_at, u.business_id, b.code AS business_code,
+                    r.code AS role, r.name AS role_name, c.full_name AS created_by_name
                FROM users u JOIN roles r ON r.id = u.role_id LEFT JOIN users c ON c.id = u.created_by
+               LEFT JOIN businesses b ON b.id = u.business_id
               WHERE u.id = ?',
             [$id]
         );
@@ -264,7 +271,20 @@ final class AccountService
         if ((int) $this->db->fetchValue('SELECT COUNT(*) FROM users WHERE email = ? AND id <> ?', [$email, $userId]) > 0) {
             throw new \App\Exceptions\ValidationException(['email' => ['Another account already uses this email.']], $input);
         }
-        $this->db->transaction(function (Database $db) use ($user, $userId, $fullName, $email, $role, $actorId): void {
+        $business = (int) ($user['business_id'] ?? \App\Core\Business::MAIN);
+        if (isset($input['business_id']) && (string) $input['business_id'] !== '') {
+            $raw = (string) $input['business_id'];
+            if (!ctype_digit($raw) || !$this->db->fetchValue('SELECT 1 FROM businesses WHERE id = ? AND is_active = 1', [(int) $raw])) {
+                throw new \App\Exceptions\ValidationException(['business_id' => ['Choose MAIN or KMB.']], $input);
+            }
+            $business = (int) $raw;
+        }
+        $this->db->transaction(function (Database $db) use ($user, $userId, $fullName, $email, $role, $actorId, $business): void {
+            if ($business !== (int) ($user['business_id'] ?? 0)) {
+                // Staff work only in their home business; the change applies on their next click.
+                $db->execute('UPDATE users SET business_id = ? WHERE id = ?', [$business, $userId]);
+                AuditService::log('user.business_changed', 'users', $userId, ['business_id' => $user['business_id'] ?? null], ['business_id' => $business], $db, $actorId);
+            }
             $before = ['full_name' => $user['full_name'], 'email' => $user['email']];
             $after = ['full_name' => $fullName, 'email' => $email];
             if ($before !== $after) {

@@ -46,7 +46,8 @@ final class ReportExporter
     public static function filename(array $report, string $ext): string
     {
         $slug = preg_replace('/[^a-z0-9-]+/', '-', strtolower((string) ($report['slug'] ?? 'report'))) ?: 'report';
-        return 'naturganic-' . $slug . '-' . date('Ymd-His') . '.' . $ext;
+        $business = preg_replace('/[^a-z0-9]+/', '', strtolower((string) ($report['business'] ?? '')));
+        return 'naturganic-' . ($business !== '' ? $business . '-' : '') . $slug . '-' . date('Ymd-His') . '.' . $ext;
     }
 
     /** Plain value for a cell of the given column type (dates converted from UTC to local where needed). */
